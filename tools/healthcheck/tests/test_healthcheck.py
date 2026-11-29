@@ -351,8 +351,8 @@ class HealthCheckTestCase(unittest.TestCase):
     @parameterized.expand(
         [
             (1, Status.UP.value, Status.UP.value),
-            # A Hubex connection depends on the partner: it does not change the global status
-            (0, Status.DOWN.value, Status.UP.value),
+            # No consumer: the Hub -> Hubex flow is cut, the platform is degraded
+            (0, Status.DOWN.value, Status.DEGRADED.value),
         ]
     )
     @patch(MOCK_TARGET)
@@ -482,7 +482,7 @@ class HealthCheckTestCase(unittest.TestCase):
                 response = client.get(HEALTH_EXTERNAL_ENDPOINT)
                 self.assertEqual(response.status_code, 200)
                 data = json.loads(response.data)
-                self.assertEqual(data["status"], Status.UP.value)
+                self.assertEqual(data["status"], Status.DEGRADED.value)
                 self.assertEqual(
                     data["components"]["vhost1-queue1-consumers"]["status"],
                     Status.DOWN.value,

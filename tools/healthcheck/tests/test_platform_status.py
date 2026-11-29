@@ -143,23 +143,51 @@ class BuildPlatformStatusTestCase(unittest.TestCase):
             routing,
         )
 
-    def test_consumers_connection_is_exposed_without_changing_the_status(self):
+    def test_fire_connections_are_exposed(self):
         result = _platform(
-            fire_connections={"fire_to_health": UP, "health_to_fire": DOWN}
+            fire_connections={"fire_to_health": UP, "health_to_fire": DEGRADED}
         )
-        self.assertEqual(result["status"], UP)
-        self.assertEqual(result["perimeters"]["15-18"]["status"], UP)
         self.assertEqual(
             result["perimeters"]["15-18"]["fire_connections"],
             {
                 "fire_to_health": {"status": UP},
-                "health_to_fire": {"status": DOWN},
+                "health_to_fire": {"status": DEGRADED},
             },
         )
 
     @parameterized.expand(
         [
-            ("all_up", {}, {"fire_to_health": UP}, UP, UP),
+            ("all_up", {}, {"fire_to_health": UP, "health_to_fire": UP}, UP, UP),
+            ("one_consumer_down", {}, {"health_to_fire": DEGRADED}, DEGRADED, DEGRADED),
+            ("all_consumers_down", {}, {"health_to_fire": DOWN}, DEGRADED, DEGRADED),
+            (
+                "shovels_up_consumers_down",
+                {},
+                {"fire_to_health": UP, "health_to_fire": DOWN},
+                DEGRADED,
+                DEGRADED,
+            ),
+            (
+                "shovels_down_consumers_up",
+                {},
+                {"fire_to_health": DOWN, "health_to_fire": UP},
+                DEGRADED,
+                DEGRADED,
+            ),
+            (
+                "both_directions_down",
+                {},
+                {"fire_to_health": DOWN, "health_to_fire": DOWN},
+                DEGRADED,
+                DEGRADED,
+            ),
+            (
+                "routing_down_wins_over_consumers",
+                {"d_nexsis": DOWN},
+                {"health_to_fire": DOWN},
+                DOWN,
+                DEGRADED,
+            ),
             ("one_shovel_down", {}, {"fire_to_health": DEGRADED}, DEGRADED, DEGRADED),
             ("all_shovels_down", {}, {"fire_to_health": DOWN}, DEGRADED, DEGRADED),
             ("nothing_to_monitor", {}, {}, UP, UP),
@@ -179,19 +207,23 @@ class BuildPlatformStatusTestCase(unittest.TestCase):
             ),
         ]
     )
-    def test_shovels_degrade_the_15_18_perimeter(
+    def test_connections_degrade_the_15_18_perimeter(
         self, _, overrides, fire_connections, perimeter_15_18, expected_global
     ):
         result = _platform(fire_connections=fire_connections, **overrides)
         self.assertEqual(result["perimeters"]["15-18"]["status"], perimeter_15_18)
         self.assertEqual(result["status"], expected_global)
 
-    def test_shovels_down_do_not_change_the_routing_status(self):
-        result = _platform(fire_connections={"fire_to_health": DOWN})
+    def test_connections_down_do_not_change_the_routing_status(self):
+        result = _platform(
+            fire_connections={"fire_to_health": DOWN, "health_to_fire": DOWN}
+        )
         self.assertEqual(result["perimeters"]["15-18"]["routing"], {"status": UP})
 
-    def test_shovels_down_do_not_affect_the_15_15_perimeter(self):
-        result = _platform(fire_connections={"fire_to_health": DOWN})
+    def test_connections_down_do_not_affect_the_15_15_perimeter(self):
+        result = _platform(
+            fire_connections={"fire_to_health": DOWN, "health_to_fire": DOWN}
+        )
         self.assertEqual(result["perimeters"]["15-15"]["status"], UP)
 
     def test_unknown_routing_stays_unknown_when_shovels_are_up(self):
@@ -205,6 +237,18 @@ class BuildPlatformStatusTestCase(unittest.TestCase):
             fire_connections={"fire_to_health": UP},
         )
         self.assertEqual(result["perimeters"]["15-18"]["status"], UNKNOWN)
+
+    def test_unknown_routing_with_consumers_down_is_degraded(self):
+        result = build_platform_status(
+            rabbitmq=UP,
+            converter=UP,
+            mongodb=UP,
+            dispatchers_aggregate=UP,
+            dispatcher_statuses={"d1": UP},
+            dispatcher_perimeters={"d1": "15-15"},
+            fire_connections={"health_to_fire": DOWN},
+        )
+        self.assertEqual(result["perimeters"]["15-18"]["status"], DEGRADED)
 
     def test_unknown_routing_with_shovels_down_is_degraded(self):
         result = build_platform_status(

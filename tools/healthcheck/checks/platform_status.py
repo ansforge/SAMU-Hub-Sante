@@ -56,15 +56,16 @@ def routing_15_18_status(
     return UP
 
 
-def perimeter_15_18_status(routing: str, fire_to_health: Optional[str]) -> str:
-    """Status of the 15-18 perimeter: the routing and the shovels that fetch the
-    NexSIS messages (Hubex -> Hub Santé).
+def perimeter_15_18_status(routing: str, fire_connections: Iterable[str]) -> str:
+    """Status of the 15-18 perimeter: the routing and the connections with the
+    Hubex fire, in both directions (shovels that fetch the NexSIS messages and
+    consumers of the partner that read ours).
 
-    A shovel that is not UP stops the 18 -> 15 flow while the 15 -> 18 flow may
-    still work, so it degrades the perimeter but never makes it DOWN. The routing
-    can still make it DOWN. Nothing is checked when no shovel is monitored.
+    A connection that is not UP cuts one direction while the other may still
+    work, so it degrades the perimeter but never makes it DOWN. The routing can
+    still make it DOWN. Nothing is checked when no connection is monitored.
     """
-    if fire_to_health in (None, UP):
+    if all(status == UP for status in fire_connections):
         return routing
     return routing if routing == DOWN else DEGRADED
 
@@ -94,10 +95,10 @@ def build_platform_status(
 ) -> dict:
     """Build the global status and the perimeters and technical blocks.
 
-    The shovels of the Hubex fire (``fire_to_health``) degrade the 15-18
-    perimeter and the global status. The consumers (``health_to_fire``) are only
-    exposed. The ``fire_connections`` key is omitted when there is nothing to
-    monitor.
+    The connections with the Hubex fire, shovels (``fire_to_health``) and
+    consumers (``health_to_fire``), degrade the 15-18 perimeter and the global
+    status when one is not UP. The ``fire_connections`` key is omitted when
+    there is nothing to monitor.
     """
 
     def statuses_of(perimeter: str) -> List[str]:
@@ -114,9 +115,7 @@ def build_platform_status(
     routing_15_18 = routing_15_18_status(
         dispatchers_15_15, dispatchers_15_18, converter, mongodb
     )
-    status_15_18 = perimeter_15_18_status(
-        routing_15_18, fire_connections.get("fire_to_health")
-    )
+    status_15_18 = perimeter_15_18_status(routing_15_18, fire_connections.values())
     technical = {
         "rabbitmq": rabbitmq,
         "dispatcher": dispatchers_aggregate,
