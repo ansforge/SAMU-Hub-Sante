@@ -34,7 +34,10 @@ public class Constants {
     public static final String DISTRIBUTION_ID_UNAVAILABLE =
             "distributionId_could_not_be_extracted";
     public static final String DISPATCHED_MESSAGE = "dispatch.message";
+    public static final String DISPATCHED_REFERENCE = "dispatch.reference";
     public static final String USE_CASE_TAG = "use_case";
+    public static final String REFERENCE_USE_CASE = "reference";
+    public static final String REFUSED_TAG = "refused";
     public static final String UNKNOWN = "unknown";
     public static final String FR_HEALTH_PREFIX = "fr.health";
     public static final String FR_FIRE_PREFIX = "fr.fire";

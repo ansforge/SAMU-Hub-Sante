@@ -16,6 +16,7 @@
 package com.hubsante.hub.config;
 
 import static com.hubsante.hub.config.Constants.DISPATCHED_MESSAGE;
+import static com.hubsante.hub.config.Constants.DISPATCHED_REFERENCE;
 import static com.hubsante.hub.config.Constants.DISPATCH_ERROR;
 
 import io.micrometer.core.instrument.Counter;
@@ -126,10 +127,12 @@ public class MetricsScrapeGracePeriod implements SmartLifecycle {
                             try {
                                 log.info(
                                         "[Shutdown] End of the {} wait for the last metrics scrape,"
-                                                + " totals: {}={}, {}={}",
+                                                + " totals: {}={}, {}={}, {}={}",
                                         format(delay),
                                         DISPATCHED_MESSAGE,
                                         total(DISPATCHED_MESSAGE),
+                                        DISPATCHED_REFERENCE,
+                                        total(DISPATCHED_REFERENCE),
                                         DISPATCH_ERROR,
                                         total(DISPATCH_ERROR));
                             } finally {

@@ -290,6 +290,104 @@ class DispatcherMetricsTest {
                 tagKeySets(registry, DISPATCH_ERROR));
     }
 
+    @Test
+    @DisplayName("should count a business message in the dispatched message metric only")
+    public void shouldCountBusinessMessageAsDispatchedMessageOnly() throws IOException {
+        dispatcher.dispatch(createMessage("EDXL-DE", JSON));
+
+        assertEquals(1, dispatchedMessageCount(registry));
+        assertTrue(registry.find(DISPATCHED_REFERENCE).counters().isEmpty());
+    }
+
+    @Test
+    @DisplayName("should count an acknowledgement without refused flag as a not refused reference")
+    public void shouldCountAckWithoutFlagAsNotRefusedReference() throws IOException {
+        dispatcher.dispatch(createMessage("rc-ref", JSON));
+
+        assertEquals(0, dispatchedMessageCount(registry));
+        Counter reference = registry.get(DISPATCHED_REFERENCE).counter();
+        assertEquals("false", reference.getId().getTag(REFUSED_TAG));
+        assertEquals(1, reference.count());
+    }
+
+    @Test
+    @DisplayName("should count an acknowledgement refused or not according to its flag")
+    public void shouldCountAckAccordingToRefusedFlag() throws IOException {
+        dispatcher.dispatch(rcRef(true));
+        dispatcher.dispatch(rcRef(false));
+        dispatcher.dispatch(rcRef(true));
+
+        assertEquals(2, registry.find(DISPATCHED_REFERENCE).counters().size());
+        assertEquals(
+                2, registry.get(DISPATCHED_REFERENCE).tag(REFUSED_TAG, "true").counter().count());
+        assertEquals(
+                1, registry.get(DISPATCHED_REFERENCE).tag(REFUSED_TAG, "false").counter().count());
+        assertEquals(0, dispatchedMessageCount(registry));
+    }
+
+    @Test
+    @DisplayName(
+            "should label every reference series with sender, recipient, vhost, editor and refused")
+    public void shouldLabelReferenceSeries() throws IOException {
+        dispatcher.dispatch(rcRef(true));
+        dispatcher.dispatch(createMessage("rc-ref", JSON));
+
+        // SimpleMeterRegistry accepts different key sets for one name, Prometheus does not
+        assertEquals(2, registry.find(DISPATCHED_REFERENCE).counters().size());
+        assertEquals(
+                Set.of(Set.of(CLIENT_ID_TAG, RECIPIENT_ID_TAG, VHOST_TAG, EDITOR_TAG, REFUSED_TAG)),
+                tagKeySets(registry, DISPATCHED_REFERENCE));
+        Counter refused = registry.get(DISPATCHED_REFERENCE).tag(REFUSED_TAG, "true").counter();
+        assertEquals(SAMU_A_ROUTING_KEY, refused.getId().getTag(CLIENT_ID_TAG));
+        assertEquals(SAMU_B_ROUTING_KEY, refused.getId().getTag(RECIPIENT_ID_TAG));
+        assertEquals(TEST_EDITOR, refused.getId().getTag(EDITOR_TAG));
+    }
+
+    @Test
+    @DisplayName("should keep the dispatched message label keys unchanged")
+    public void shouldKeepDispatchedMessageLabelKeys() throws IOException {
+        dispatcher.dispatch(createMessage("EDXL-DE", JSON));
+        dispatcher.dispatch(createMessage("rc-ref", JSON));
+
+        assertEquals(
+                Set.of(
+                        Set.of(
+                                CLIENT_ID_TAG,
+                                RECIPIENT_ID_TAG,
+                                VHOST_TAG,
+                                USE_CASE_TAG,
+                                EDITOR_TAG)),
+                tagKeySets(registry, DISPATCHED_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("should label a rejected acknowledgement error with the reference use case")
+    public void shouldLabelRejectedAckWithReferenceUseCase() throws IOException {
+        Message ack = rcRef(true);
+        ack.getMessageProperties().setReceivedDeliveryMode(MessageDeliveryMode.NON_PERSISTENT);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(ack));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals("reference", error.getId().getTag(USE_CASE_TAG));
+        assertEquals(SAMU_B_ROUTING_KEY, error.getId().getTag(RECIPIENT_ID_TAG));
+        assertTrue(registry.find(DISPATCHED_REFERENCE).counters().isEmpty());
+    }
+
+    /** The rc-ref sample with an explicit refused flag on its reference. */
+    private static Message rcRef(boolean refused) throws IOException {
+        String referencedId =
+                "\"distributionID\": \"fr.health.samuB_2607723d-507d-4cbf-bf74-12345f7064cd\"";
+        String body = getSampleMessage("rc-ref", false);
+        assertTrue(body.contains(referencedId));
+        body = body.replace(referencedId, referencedId + ", \"refused\": " + refused);
+        MessageProperties properties = new MessageProperties();
+        properties.setReceivedRoutingKey(SAMU_A_ROUTING_KEY);
+        properties.setReceivedDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        properties.setContentType(JSON);
+        return new Message(body.getBytes(StandardCharsets.UTF_8), properties);
+    }
+
     private RabbitTemplate.ReturnsCallback returnsCallback() {
         ArgumentCaptor<RabbitTemplate.ReturnsCallback> captor =
                 ArgumentCaptor.forClass(RabbitTemplate.ReturnsCallback.class);

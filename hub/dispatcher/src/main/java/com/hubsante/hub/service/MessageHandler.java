@@ -494,24 +494,54 @@ public class MessageHandler {
         return Optional.ofNullable(MDC.get(key.getKey())).orElse(UNKNOWN);
     }
 
+    /**
+     * Counts a dispatched message: acknowledgements (use case {@code reference}) go to {@code
+     * dispatch.reference} with their refused flag, every other message to {@code
+     * dispatch.message}.
+     */
     protected void publishMetrics(EdxlMessage edxlMessage, Message amqpMessage) {
         String sender = getSenderFromRoutingKey(amqpMessage);
         String useCase = getUseCaseFromMessage(edxlMessage.getFirstContentMessage());
         String editor = hubConfig.getClientPropertiesRegistry().getClientEditor(sender);
         String recipient = getRecipientID(edxlMessage);
+        String vhost = sanitizeVhostForProm(hubConfig.getVhost());
 
-        registry.counter(
-                        DISPATCHED_MESSAGE,
-                        CLIENT_ID_TAG,
-                        sender,
-                        RECIPIENT_ID_TAG,
-                        recipient,
-                        VHOST_TAG,
-                        sanitizeVhostForProm(hubConfig.getVhost()),
-                        USE_CASE_TAG,
-                        useCase,
-                        EDITOR_TAG,
-                        editor)
-                .increment();
+        if (REFERENCE_USE_CASE.equals(useCase)) {
+            registry.counter(
+                            DISPATCHED_REFERENCE,
+                            CLIENT_ID_TAG,
+                            sender,
+                            RECIPIENT_ID_TAG,
+                            recipient,
+                            VHOST_TAG,
+                            vhost,
+                            EDITOR_TAG,
+                            editor,
+                            REFUSED_TAG,
+                            refusedLabel(edxlMessage))
+                    .increment();
+        } else {
+            registry.counter(
+                            DISPATCHED_MESSAGE,
+                            CLIENT_ID_TAG,
+                            sender,
+                            RECIPIENT_ID_TAG,
+                            recipient,
+                            VHOST_TAG,
+                            vhost,
+                            USE_CASE_TAG,
+                            useCase,
+                            EDITOR_TAG,
+                            editor)
+                    .increment();
+        }
+    }
+
+    /** {@code true} for a reference whose refused flag is set, {@code false} otherwise. */
+    private static String refusedLabel(EdxlMessage edxlMessage) {
+        boolean refused =
+                edxlMessage.getFirstContentMessage() instanceof ReferenceWrapper ref
+                        && Boolean.TRUE.equals(ref.getReference().getRefused());
+        return String.valueOf(refused);
     }
 }
