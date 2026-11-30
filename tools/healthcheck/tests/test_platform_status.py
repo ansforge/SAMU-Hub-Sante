@@ -262,6 +262,13 @@ class BuildPlatformStatusTestCase(unittest.TestCase):
         )
         self.assertEqual(result["perimeters"]["15-18"]["status"], DEGRADED)
 
+    def test_unexpected_connection_status_is_degraded(self):
+        result = _platform(
+            fire_connections={"fire_to_health": UNKNOWN, "health_to_fire": UP}
+        )
+        self.assertEqual(result["perimeters"]["15-18"]["status"], DEGRADED)
+        self.assertEqual(result["status"], DEGRADED)
+
     def test_rabbitmq_down_stays_down_whatever_the_shovels(self):
         result = _platform(rabbitmq=DOWN, fire_connections={"fire_to_health": DOWN})
         self.assertEqual(result["status"], DOWN)
