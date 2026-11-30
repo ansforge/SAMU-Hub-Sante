@@ -60,11 +60,12 @@ Each line of the dispatchers config file is `<name>;<url>`. The perimeter of a d
 | --- | --- | --- |
 | `perimeters.15-15` (15-15 and 15-CAP) | all the 15-15 dispatchers are `DOWN` | a 15-15 dispatcher or the converter is `DOWN` |
 | `perimeters.15-18.routing` | the 15-18 dispatcher is `DOWN`, or all the dispatchers are `DOWN` | a dispatcher is not `UP`, the converter is `DOWN` or MongoDB is unreachable |
+| `perimeters.15-18` | the routing is `DOWN` | the routing is `DEGRADED`, or a connection of `fire_connections` (shovels or consumers) is not `UP` (even all of them) |
 | Global `status` | RabbitMQ is `DOWN` or all the perimeters are `DOWN` | a perimeter or a `technical` item is not `UP` |
 
 A `DEGRADED` dispatcher (MongoDB unreachable) only affects the 15-18 routing. The annuaire does not impact the status.
 
-`perimeters.15-18.fire_connections` exposes the connections with the Hubex fire: `fire_to_health` (shovels) and `health_to_fire` (consumers). They depend on the partner, so they change neither the routing nor the global status. The `fire_connections` key is omitted when there is nothing to monitor.
+`perimeters.15-18.fire_connections` exposes the connections with the Hubex fire: `fire_to_health` (shovels) and `health_to_fire` (consumers). If a connection is not `UP` (a shovel of `fire_to_health`, or a queue of `health_to_fire` without consumer), the `perimeters.15-18` status and the global status are `DEGRADED` (never `DOWN` because of the connections, as the other direction may still work). A shovel that cannot connect, is blocked by a RabbitMQ resource alarm or is missing from the shovel API is counted as not `UP`. A consumer is on the partner side: the status changes when the partner is disconnected, even if nothing is wrong on the Hub side. The `fire_connections` key is omitted when there is nothing to monitor.
 
 `technical` gives the status of `rabbitmq`, `dispatcher`, `converter` and `persistence` (MongoDB).
 

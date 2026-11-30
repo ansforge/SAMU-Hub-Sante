@@ -22,6 +22,8 @@ with (
         HEALTH_EXTERNAL_ENDPOINT,
         app,
         dispatcher,
+        hubex_consumers,
+        hubex_partners,
     )
 
 MOCK_TARGET = "http_client.http_session.get"
@@ -351,8 +353,8 @@ class HealthCheckTestCase(unittest.TestCase):
     @parameterized.expand(
         [
             (1, Status.UP.value, Status.UP.value),
-            # A Hubex connection depends on the partner: it does not change the global status
-            (0, Status.DOWN.value, Status.UP.value),
+            # No consumer: the Hub -> Hubex flow is cut, the platform is degraded
+            (0, Status.DOWN.value, Status.DEGRADED.value),
         ]
     )
     @patch(MOCK_TARGET)
@@ -385,6 +387,86 @@ class HealthCheckTestCase(unittest.TestCase):
                     expected_consumers_status,
                 )
 
+    @parameterized.expand(
+        [
+            (
+                "running",
+                [
+                    {
+                        "vhost": "vhost1",
+                        "src_queue": "queue1",
+                        "blocked_status": "running",
+                    }
+                ],
+                Status.UP.value,
+            ),
+            (
+                "blocked",
+                [
+                    {
+                        "vhost": "vhost1",
+                        "src_queue": "queue1",
+                        "blocked_status": "blocked",
+                    }
+                ],
+                Status.DEGRADED.value,
+            ),
+            # A shovel that cannot connect is listed without src_queue nor blocked_status
+            (
+                "starting",
+                [{"vhost": "vhost1", "state": "starting"}],
+                Status.DEGRADED.value,
+            ),
+            (
+                "absent",
+                [
+                    {
+                        "vhost": "other",
+                        "src_queue": "queue1",
+                        "blocked_status": "running",
+                    }
+                ],
+                Status.DEGRADED.value,
+            ),
+        ]
+    )
+    @patch(MOCK_TARGET)
+    def test_shovel_not_running_degrades_the_platform(
+        self, _, shovel_response, expected_global_status, mock_get, mock_mongo_client
+    ):
+        mock_get.side_effect = self.create_mock_side_effect(
+            shovel_status_response=shovel_response
+        )
+        with patch.object(
+            dispatcher,
+            "dispatcher_instances",
+            _dispatchers_config("dispatcher_instance", "dispatcher_instance_18"),
+        ):
+            with app.test_client() as client:
+                data = json.loads(client.get(HEALTH_EXTERNAL_ENDPOINT).data)
+                self.assertEqual(data["status"], expected_global_status)
+                self.assertEqual(
+                    data["perimeters"]["15-18"]["status"], expected_global_status
+                )
+                self.assertEqual(data["perimeters"]["15-15"]["status"], Status.UP.value)
+
+    @patch(MOCK_TARGET)
+    def test_shovel_status_api_error_degrades_the_platform(
+        self, mock_get, mock_mongo_client
+    ):
+        mock_get.side_effect = self.create_mock_side_effect(shovel_status_error=True)
+        with patch.object(
+            dispatcher,
+            "dispatcher_instances",
+            _dispatchers_config("dispatcher_instance", "dispatcher_instance_18"),
+        ):
+            with app.test_client() as client:
+                data = json.loads(client.get(HEALTH_EXTERNAL_ENDPOINT).data)
+                self.assertEqual(data["status"], Status.DEGRADED.value)
+                self.assertEqual(
+                    data["components"]["vhost1-shovels"]["status"], Status.DOWN.value
+                )
+
     @patch(MOCK_TARGET)
     def test_hubex_consumers_healthcheck_error(
         self,
@@ -402,10 +484,67 @@ class HealthCheckTestCase(unittest.TestCase):
                 response = client.get(HEALTH_EXTERNAL_ENDPOINT)
                 self.assertEqual(response.status_code, 200)
                 data = json.loads(response.data)
-                self.assertEqual(data["status"], Status.UP.value)
+                self.assertEqual(data["status"], Status.DEGRADED.value)
                 self.assertEqual(
                     data["components"]["vhost1-queue1-consumers"]["status"],
                     Status.DOWN.value,
+                )
+
+    @patch(MOCK_TARGET)
+    def test_consumers_api_error_degrades_the_platform(
+        self, mock_get, mock_mongo_client
+    ):
+        mock_get.side_effect = self.create_mock_side_effect(queues_error=True)
+        with patch.object(
+            dispatcher,
+            "dispatcher_instances",
+            _dispatchers_config("dispatcher_instance", "dispatcher_instance_18"),
+        ):
+            with app.test_client() as client:
+                data = json.loads(client.get(HEALTH_EXTERNAL_ENDPOINT).data)
+                self.assertEqual(data["status"], Status.DEGRADED.value)
+                self.assertEqual(
+                    data["components"]["vhost1-consumers"]["status"],
+                    Status.DOWN.value,
+                )
+                self.assertEqual(
+                    data["perimeters"]["15-18"]["status"], Status.DEGRADED.value
+                )
+                self.assertEqual(
+                    data["perimeters"]["15-18"]["routing"]["status"], Status.UP.value
+                )
+                self.assertEqual(data["perimeters"]["15-15"]["status"], Status.UP.value)
+
+    @patch(MOCK_TARGET)
+    def test_no_monitored_connection_leaves_the_status_unchanged(
+        self, mock_get, mock_mongo_client
+    ):
+        # Even with the APIs reporting no running shovel and no consumer, nothing
+        # is checked when no shovel nor queue is monitored
+        mock_get.side_effect = self.create_mock_side_effect(
+            shovel_status_response=[
+                {"vhost": "other", "src_queue": "q", "blocked_status": "blocked"}
+            ],
+            queues_response=[{"vhost": "other", "name": "q", "consumers": 0}],
+        )
+        with (
+            patch.object(hubex_partners, "SHOVELS_MAP", {}),
+            patch.object(hubex_consumers, "QUEUES_MAP", {}),
+            patch.object(
+                dispatcher,
+                "dispatcher_instances",
+                _dispatchers_config("dispatcher_instance", "dispatcher_instance_18"),
+            ),
+        ):
+            with app.test_client() as client:
+                data = json.loads(client.get(HEALTH_EXTERNAL_ENDPOINT).data)
+                self.assertEqual(data["status"], Status.UP.value)
+                self.assertEqual(
+                    data["perimeters"]["15-18"],
+                    {
+                        "status": Status.UP.value,
+                        "routing": {"status": Status.UP.value},
+                    },
                 )
 
     @patch(MOCK_TARGET)
@@ -619,6 +758,7 @@ class HealthCheckTestCase(unittest.TestCase):
                     {
                         "15-15": {"status": Status.UP.value},
                         "15-18": {
+                            "status": Status.UP.value,
                             "routing": {"status": Status.UP.value},
                             "fire_connections": {
                                 "fire_to_health": {"status": Status.UP.value},

@@ -56,6 +56,20 @@ def routing_15_18_status(
     return UP
 
 
+def perimeter_15_18_status(routing: str, fire_connections: Iterable[str]) -> str:
+    """Status of the 15-18 perimeter: the routing and the connections with the
+    Hubex fire, in both directions (shovels that fetch the NexSIS messages and
+    consumers of the partner that read ours).
+
+    A connection that is not UP cuts one direction while the other may still
+    work, so it degrades the perimeter but never makes it DOWN. The routing can
+    still make it DOWN. Nothing is checked when no connection is monitored.
+    """
+    if all(status == UP for status in fire_connections):
+        return routing
+    return routing if routing == DOWN else DEGRADED
+
+
 def global_status(
     rabbitmq: str, perimeters: Iterable[str], technical: Iterable[str]
 ) -> str:
@@ -81,9 +95,10 @@ def build_platform_status(
 ) -> dict:
     """Build the global status and the perimeters and technical blocks.
 
-    The connections with the Hubex fire are only exposed: they depend on the
-    partner, so they change neither the routing nor the global status. They are
-    omitted when there is nothing to monitor.
+    The connections with the Hubex fire, shovels (``fire_to_health``) and
+    consumers (``health_to_fire``), degrade the 15-18 perimeter and the global
+    status when one is not UP. The ``fire_connections`` key is omitted when
+    there is nothing to monitor.
     """
 
     def statuses_of(perimeter: str) -> List[str]:
@@ -100,6 +115,7 @@ def build_platform_status(
     routing_15_18 = routing_15_18_status(
         dispatchers_15_15, dispatchers_15_18, converter, mongodb
     )
+    status_15_18 = perimeter_15_18_status(routing_15_18, fire_connections.values())
     technical = {
         "rabbitmq": rabbitmq,
         "dispatcher": dispatchers_aggregate,
@@ -107,7 +123,7 @@ def build_platform_status(
         "persistence": mongodb,
     }
 
-    perimeter_15_18 = {"routing": {"status": routing_15_18}}
+    perimeter_15_18 = {"status": status_15_18, "routing": {"status": routing_15_18}}
     if fire_connections:
         perimeter_15_18["fire_connections"] = {
             name: {"status": status} for name, status in fire_connections.items()
@@ -115,7 +131,7 @@ def build_platform_status(
 
     return {
         "status": global_status(
-            rabbitmq, [status_15_15, routing_15_18], technical.values()
+            rabbitmq, [status_15_15, status_15_18], technical.values()
         ),
         "perimeters": {
             PERIMETER_15_15: {"status": status_15_15},
