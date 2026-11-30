@@ -495,18 +495,20 @@ public class MessageHandler {
     }
 
     /**
-     * Counts a dispatched message: acknowledgements (use case {@code reference}) go to {@code
+     * Counts a dispatched message: acknowledgements (see {@link #isAckMessage}) go to {@code
      * dispatch.reference} with their refused flag, every other message to {@code
      * dispatch.message}.
      */
     protected void publishMetrics(EdxlMessage edxlMessage, Message amqpMessage) {
         String sender = getSenderFromRoutingKey(amqpMessage);
-        String useCase = getUseCaseFromMessage(edxlMessage.getFirstContentMessage());
         String editor = hubConfig.getClientPropertiesRegistry().getClientEditor(sender);
         String recipient = getRecipientID(edxlMessage);
         String vhost = sanitizeVhostForProm(hubConfig.getVhost());
+        ReferenceWrapper ackMessage = isAckMessage(edxlMessage);
 
-        if (REFERENCE_USE_CASE.equals(useCase)) {
+        if (Objects.nonNull(ackMessage)) {
+            boolean refused =
+                    Optional.ofNullable(ackMessage.getReference().getRefused()).orElse(false);
             registry.counter(
                             DISPATCHED_REFERENCE,
                             CLIENT_ID_TAG,
@@ -518,7 +520,7 @@ public class MessageHandler {
                             EDITOR_TAG,
                             editor,
                             REFUSED_TAG,
-                            refusedLabel(edxlMessage))
+                            String.valueOf(refused))
                     .increment();
         } else {
             registry.counter(
@@ -530,18 +532,10 @@ public class MessageHandler {
                             VHOST_TAG,
                             vhost,
                             USE_CASE_TAG,
-                            useCase,
+                            getUseCaseFromMessage(edxlMessage.getFirstContentMessage()),
                             EDITOR_TAG,
                             editor)
                     .increment();
         }
-    }
-
-    /** {@code true} for a reference whose refused flag is set, {@code false} otherwise. */
-    private static String refusedLabel(EdxlMessage edxlMessage) {
-        boolean refused =
-                edxlMessage.getFirstContentMessage() instanceof ReferenceWrapper ref
-                        && Boolean.TRUE.equals(ref.getReference().getRefused());
-        return String.valueOf(refused);
     }
 }

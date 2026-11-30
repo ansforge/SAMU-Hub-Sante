@@ -361,6 +361,20 @@ class DispatcherMetricsTest {
     }
 
     @Test
+    @DisplayName("should count a reference not sent as an acknowledgement as a dispatched message")
+    public void shouldCountReferenceWithoutAckKindAsDispatchedMessage() throws IOException {
+        String ackKind = "\"distributionKind\": \"Ack\"";
+        String body = getSampleMessage("rc-ref", false);
+        assertTrue(body.contains(ackKind));
+        dispatcher.dispatch(amqpMessage(body.replace(ackKind, "\"distributionKind\": \"Report\"")));
+
+        assertTrue(registry.find(DISPATCHED_REFERENCE).counters().isEmpty());
+        assertEquals(
+                1,
+                registry.get(DISPATCHED_MESSAGE).tag(USE_CASE_TAG, "reference").counter().count());
+    }
+
+    @Test
     @DisplayName("should label a rejected acknowledgement error with the reference use case")
     public void shouldLabelRejectedAckWithReferenceUseCase() throws IOException {
         Message ack = rcRef(true);
@@ -380,7 +394,10 @@ class DispatcherMetricsTest {
                 "\"distributionID\": \"fr.health.samuB_2607723d-507d-4cbf-bf74-12345f7064cd\"";
         String body = getSampleMessage("rc-ref", false);
         assertTrue(body.contains(referencedId));
-        body = body.replace(referencedId, referencedId + ", \"refused\": " + refused);
+        return amqpMessage(body.replace(referencedId, referencedId + ", \"refused\": " + refused));
+    }
+
+    private static Message amqpMessage(String body) {
         MessageProperties properties = new MessageProperties();
         properties.setReceivedRoutingKey(SAMU_A_ROUTING_KEY);
         properties.setReceivedDeliveryMode(MessageDeliveryMode.PERSISTENT);
