@@ -23,6 +23,8 @@ public class Constants {
     public static final String VHOST_TAG = "vhost";
     public static final String EDITOR_TAG = "editor";
     public static final String RECIPIENT_ID_TAG = "recipient";
+    public static final String SENDER_ARS_TAG = "sender_ars";
+    public static final String RECIPIENT_ARS_TAG = "recipient_ars";
     public static final String METRIC_MESSAGE_PROCESSING = "message.processing";
     public static final String SENDER_SPAN_TAG = "hubsante.sender";
     public static final String RECIPIENT_SPAN_TAG = "hubsante.recipient";

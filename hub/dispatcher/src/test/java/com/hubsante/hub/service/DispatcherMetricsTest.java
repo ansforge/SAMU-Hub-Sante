@@ -286,6 +286,8 @@ class DispatcherMetricsTest {
                                 VHOST_TAG,
                                 EDITOR_TAG,
                                 RECIPIENT_ID_TAG,
+                                SENDER_ARS_TAG,
+                                RECIPIENT_ARS_TAG,
                                 USE_CASE_TAG)),
                 tagKeySets(registry, DISPATCH_ERROR));
     }
@@ -327,7 +329,7 @@ class DispatcherMetricsTest {
 
     @Test
     @DisplayName(
-            "should label every reference series with sender, recipient, vhost, editor and refused")
+            "should label every reference series with sender, recipient, their ARS, vhost, editor and refused")
     public void shouldLabelReferenceSeries() throws IOException {
         dispatcher.dispatch(rcRef(true));
         dispatcher.dispatch(createMessage("rc-ref", JSON));
@@ -335,7 +337,15 @@ class DispatcherMetricsTest {
         // SimpleMeterRegistry accepts different key sets for one name, Prometheus does not
         assertEquals(2, registry.find(DISPATCHED_REFERENCE).counters().size());
         assertEquals(
-                Set.of(Set.of(CLIENT_ID_TAG, RECIPIENT_ID_TAG, VHOST_TAG, EDITOR_TAG, REFUSED_TAG)),
+                Set.of(
+                        Set.of(
+                                CLIENT_ID_TAG,
+                                RECIPIENT_ID_TAG,
+                                SENDER_ARS_TAG,
+                                RECIPIENT_ARS_TAG,
+                                VHOST_TAG,
+                                EDITOR_TAG,
+                                REFUSED_TAG)),
                 tagKeySets(registry, DISPATCHED_REFERENCE));
         Counter refused = registry.get(DISPATCHED_REFERENCE).tag(REFUSED_TAG, "true").counter();
         assertEquals(SAMU_A_ROUTING_KEY, refused.getId().getTag(CLIENT_ID_TAG));
@@ -344,16 +354,20 @@ class DispatcherMetricsTest {
     }
 
     @Test
-    @DisplayName("should keep the dispatched message label keys unchanged")
-    public void shouldKeepDispatchedMessageLabelKeys() throws IOException {
+    @DisplayName("should label every dispatched message series with the same label keys")
+    public void shouldLabelDispatchedMessageSeriesWithTheSameKeys() throws IOException {
         dispatcher.dispatch(createMessage("EDXL-DE", JSON));
-        dispatcher.dispatch(createMessage("rc-ref", JSON));
+        dispatcher.dispatch(referenceSentAsReport());
 
+        // SimpleMeterRegistry accepts different key sets for one name, Prometheus does not
+        assertEquals(2, registry.find(DISPATCHED_MESSAGE).counters().size());
         assertEquals(
                 Set.of(
                         Set.of(
                                 CLIENT_ID_TAG,
                                 RECIPIENT_ID_TAG,
+                                SENDER_ARS_TAG,
+                                RECIPIENT_ARS_TAG,
                                 VHOST_TAG,
                                 USE_CASE_TAG,
                                 EDITOR_TAG)),
@@ -363,10 +377,7 @@ class DispatcherMetricsTest {
     @Test
     @DisplayName("should count a reference not sent as an acknowledgement as a dispatched message")
     public void shouldCountReferenceWithoutAckKindAsDispatchedMessage() throws IOException {
-        String ackKind = "\"distributionKind\": \"Ack\"";
-        String body = getSampleMessage("rc-ref", false);
-        assertTrue(body.contains(ackKind));
-        dispatcher.dispatch(amqpMessage(body.replace(ackKind, "\"distributionKind\": \"Report\"")));
+        dispatcher.dispatch(referenceSentAsReport());
 
         assertTrue(registry.find(DISPATCHED_REFERENCE).counters().isEmpty());
         assertEquals(
@@ -386,6 +397,103 @@ class DispatcherMetricsTest {
         assertEquals("reference", error.getId().getTag(USE_CASE_TAG));
         assertEquals(SAMU_B_ROUTING_KEY, error.getId().getTag(RECIPIENT_ID_TAG));
         assertTrue(registry.find(DISPATCHED_REFERENCE).counters().isEmpty());
+    }
+
+    @Test
+    @DisplayName("should label a dispatched message with the ARS of its sender and recipient")
+    public void shouldLabelDispatchedMessageWithArs() throws IOException {
+        dispatcher.dispatch(createMessage("EDXL-DE", JSON));
+
+        assertArs(registry.get(DISPATCHED_MESSAGE).counter(), SAMU_A_ARS, SAMU_B_ARS);
+    }
+
+    @Test
+    @DisplayName("should label an acknowledgement with the ARS of its sender and recipient")
+    public void shouldLabelReferenceWithArs() throws IOException {
+        dispatcher.dispatch(createMessage("rc-ref", JSON));
+
+        assertArs(registry.get(DISPATCHED_REFERENCE).counter(), SAMU_A_ARS, SAMU_B_ARS);
+    }
+
+    @Test
+    @DisplayName("should label a recipient missing from the topology with the unknown ARS")
+    public void shouldLabelRecipientMissingFromTopologyWithUnknownArs() throws IOException {
+        doReturn(null).when(clientPropertiesRegistry).get(SAMU_B_ROUTING_KEY);
+
+        dispatcher.dispatch(createMessage("EDXL-DE", JSON));
+
+        Counter counter = registry.get(DISPATCHED_MESSAGE).counter();
+        assertEquals(SAMU_B_ROUTING_KEY, counter.getId().getTag(RECIPIENT_ID_TAG));
+        assertArs(counter, SAMU_A_ARS, UNKNOWN_ARS);
+    }
+
+    @Test
+    @DisplayName("should label a sender without ARS with the unknown ARS")
+    public void shouldLabelSenderWithoutArsWithUnknownArs() throws IOException {
+        dispatcher.dispatch(
+                createMessage("EDXL-DE", JSON, SAMU_V1_ROUTING_KEY, SAMU_B_ROUTING_KEY));
+
+        Counter counter = registry.get(DISPATCHED_MESSAGE).counter();
+        assertEquals(SAMU_V1_ROUTING_KEY, counter.getId().getTag(CLIENT_ID_TAG));
+        assertArs(counter, UNKNOWN_ARS, SAMU_B_ARS);
+    }
+
+    @Test
+    @DisplayName("should label a rejected message with the ARS of its sender and recipient")
+    public void shouldLabelRejectedMessageWithArs() throws IOException {
+        Message message = createMessage("EDXL-DE", JSON);
+        message.getMessageProperties().setReceivedDeliveryMode(MessageDeliveryMode.NON_PERSISTENT);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        assertArs(registry.get(DISPATCH_ERROR).counter(), SAMU_A_ARS, SAMU_B_ARS);
+    }
+
+    @Test
+    @DisplayName("should label a returned message with the ARS of its sender and recipient")
+    public void shouldLabelReturnedMessageWithArs() throws IOException {
+        Message message = createMessage("EDXL-DE", JSON);
+        message.getMessageProperties().setHeader(ORIGINAL_ROUTING_KEY, SAMU_A_ROUTING_KEY);
+
+        returnsCallback().returnedMessage(returned(message));
+
+        assertArs(registry.get(DISPATCH_ERROR).counter(), SAMU_A_ARS, SAMU_B_ARS);
+    }
+
+    @Test
+    @DisplayName("should keep the sender ARS when the envelope is unreadable")
+    public void shouldKeepSenderArsForUnreadableEnvelope() throws IOException {
+        Message message =
+                createInvalidMessage(
+                        "EDXL-DE/missing-EDXL-required-field.json", SAMU_A_ROUTING_KEY);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        assertArs(registry.get(DISPATCH_ERROR).counter(), SAMU_A_ARS, UNKNOWN_ARS);
+    }
+
+    @Test
+    @DisplayName("should keep the sender ARS when a returned message is unreadable")
+    public void shouldKeepSenderArsForUnreadableReturnedMessage() {
+        Message message = amqpMessage("not an EDXL");
+        message.getMessageProperties().setHeader(ORIGINAL_ROUTING_KEY, SAMU_A_ROUTING_KEY);
+
+        returnsCallback().returnedMessage(returned(message));
+
+        assertArs(registry.get(DISPATCH_ERROR).counter(), SAMU_A_ARS, UNKNOWN_ARS);
+    }
+
+    private static void assertArs(Counter counter, String senderArs, String recipientArs) {
+        assertEquals(senderArs, counter.getId().getTag(SENDER_ARS_TAG));
+        assertEquals(recipientArs, counter.getId().getTag(RECIPIENT_ARS_TAG));
+    }
+
+    /** The rc-ref sample sent with another distribution kind than Ack. */
+    private static Message referenceSentAsReport() throws IOException {
+        String ackKind = "\"distributionKind\": \"Ack\"";
+        String body = getSampleMessage("rc-ref", false);
+        assertTrue(body.contains(ackKind));
+        return amqpMessage(body.replace(ackKind, "\"distributionKind\": \"Report\""));
     }
 
     /** The rc-ref sample with an explicit refused flag on its reference. */

@@ -23,8 +23,11 @@ import static com.hubsante.hub.config.Constants.DISPATCH_ERROR;
 import static com.hubsante.hub.config.Constants.EDITOR_TAG;
 import static com.hubsante.hub.config.Constants.METRIC_MESSAGE_PROCESSING;
 import static com.hubsante.hub.config.Constants.REASON_TAG;
+import static com.hubsante.hub.config.Constants.RECIPIENT_ARS_TAG;
 import static com.hubsante.hub.config.Constants.RECIPIENT_ID_TAG;
+import static com.hubsante.hub.config.Constants.SENDER_ARS_TAG;
 import static com.hubsante.hub.config.Constants.UNKNOWN;
+import static com.hubsante.hub.config.Constants.UNKNOWN_ARS;
 import static com.hubsante.hub.config.Constants.USE_CASE_TAG;
 import static com.hubsante.hub.config.Constants.VHOST_TAG;
 import static com.hubsante.hub.testsupport.HubTestConstants.JSON;
@@ -431,6 +434,7 @@ class MessageHandlerTest {
             assertThat(
                             registry.find(DISPATCH_ERROR)
                                     .tag(RECIPIENT_ID_TAG, UNKNOWN)
+                                    .tag(RECIPIENT_ARS_TAG, UNKNOWN_ARS)
                                     .tag(USE_CASE_TAG, UNKNOWN)
                                     .counter())
                     .isNotNull();
@@ -454,6 +458,8 @@ class MessageHandlerTest {
                                     VHOST_TAG,
                                     EDITOR_TAG,
                                     RECIPIENT_ID_TAG,
+                                    SENDER_ARS_TAG,
+                                    RECIPIENT_ARS_TAG,
                                     USE_CASE_TAG));
         }
 

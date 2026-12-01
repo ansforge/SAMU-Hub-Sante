@@ -472,7 +472,9 @@ public class MessageHandler {
      * envelope) was read, and fall back to {@code unknown}.
      */
     protected void publishErrorMetric(String error, String sender) {
-        String editor = hubConfig.getClientPropertiesRegistry().getClientEditor(sender);
+        ClientPropertiesRegistry clients = hubConfig.getClientPropertiesRegistry();
+        String editor = clients.getClientEditor(sender);
+        String recipient = fromLogContext(LogConstants.RECIPIENT_ID);
         registry.counter(
                         DISPATCH_ERROR,
                         REASON_TAG,
@@ -480,7 +482,11 @@ public class MessageHandler {
                         CLIENT_ID_TAG,
                         sender,
                         RECIPIENT_ID_TAG,
-                        fromLogContext(LogConstants.RECIPIENT_ID),
+                        recipient,
+                        SENDER_ARS_TAG,
+                        clients.getClientArs(sender),
+                        RECIPIENT_ARS_TAG,
+                        clients.getClientArs(recipient),
                         VHOST_TAG,
                         sanitizeVhostForProm(hubConfig.getVhost()),
                         USE_CASE_TAG,
@@ -501,8 +507,11 @@ public class MessageHandler {
      */
     protected void publishMetrics(EdxlMessage edxlMessage, Message amqpMessage) {
         String sender = getSenderFromRoutingKey(amqpMessage);
-        String editor = hubConfig.getClientPropertiesRegistry().getClientEditor(sender);
+        ClientPropertiesRegistry clients = hubConfig.getClientPropertiesRegistry();
+        String editor = clients.getClientEditor(sender);
         String recipient = getRecipientID(edxlMessage);
+        String senderArs = clients.getClientArs(sender);
+        String recipientArs = clients.getClientArs(recipient);
         String vhost = sanitizeVhostForProm(hubConfig.getVhost());
         ReferenceWrapper ackMessage = isAckMessage(edxlMessage);
 
@@ -515,6 +524,10 @@ public class MessageHandler {
                             sender,
                             RECIPIENT_ID_TAG,
                             recipient,
+                            SENDER_ARS_TAG,
+                            senderArs,
+                            RECIPIENT_ARS_TAG,
+                            recipientArs,
                             VHOST_TAG,
                             vhost,
                             EDITOR_TAG,
@@ -529,6 +542,10 @@ public class MessageHandler {
                             sender,
                             RECIPIENT_ID_TAG,
                             recipient,
+                            SENDER_ARS_TAG,
+                            senderArs,
+                            RECIPIENT_ARS_TAG,
+                            recipientArs,
                             VHOST_TAG,
                             vhost,
                             USE_CASE_TAG,
