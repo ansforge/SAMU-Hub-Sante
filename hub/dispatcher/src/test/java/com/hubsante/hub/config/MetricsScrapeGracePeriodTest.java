@@ -16,6 +16,7 @@
 package com.hubsante.hub.config;
 
 import static com.hubsante.hub.config.Constants.DISPATCHED_MESSAGE;
+import static com.hubsante.hub.config.Constants.DISPATCHED_REFERENCE;
 import static com.hubsante.hub.config.Constants.DISPATCH_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -159,6 +160,7 @@ class MetricsScrapeGracePeriodTest {
     void shouldLogWaitWithTotals() {
         meterRegistry.counter(DISPATCHED_MESSAGE, "sender", "fr.health.samuA").increment(3);
         meterRegistry.counter(DISPATCHED_MESSAGE, "sender", "fr.health.samuB").increment(4);
+        meterRegistry.counter(DISPATCHED_REFERENCE, "sender", "fr.health.samuB").increment(5);
         meterRegistry.counter(DISPATCH_ERROR, "reason", "INVALID_MESSAGE").increment(2);
         MetricsScrapeGracePeriod gracePeriod = gracePeriod(Duration.ofSeconds(75));
         gracePeriod.start();
@@ -171,7 +173,7 @@ class MetricsScrapeGracePeriodTest {
                 .hasSize(2)
                 .last()
                 .asString()
-                .contains("75s", "dispatch.message=7", "dispatch.error=2");
+                .contains("75s", "dispatch.message=7", "dispatch.reference=5", "dispatch.error=2");
     }
 
     @Test
@@ -186,7 +188,7 @@ class MetricsScrapeGracePeriodTest {
         assertThat(logMessages())
                 .last()
                 .asString()
-                .contains("dispatch.message=0", "dispatch.error=0");
+                .contains("dispatch.message=0", "dispatch.reference=0", "dispatch.error=0");
     }
 
     @Test
