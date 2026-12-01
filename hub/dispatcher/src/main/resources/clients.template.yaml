@@ -6,6 +6,7 @@ clients:
         versions:
           - '1.5'
     editor: ANS
+    ars: ANS
     inhibitedUseCases:
       - 'resourcesInfoCisu'
   - client_id: fr.health.test.samu-v3
@@ -15,6 +16,7 @@ clients:
         versions:
           - '2.1'
     editor: ANS
+    ars: ANS
   - client_id: fr.health.test.samu-v3-direct-cisu
     common_name: fr.health.test.samu-v3-direct-cisu.fr
     perimeters:
@@ -25,6 +27,7 @@ clients:
         versions:
           - '1.9'
     editor: ANS
+    ars: ANS
     directCisu: true
   - client_id: fr.fire.nxsis.sdisZ
     common_name: fr.fire.nexsis.sdisZ.fr
@@ -33,6 +36,7 @@ clients:
         versions:
           - '1.9'
     editor: ANS
+    ars: ANS
 majorModelVersionPerVhost:
   15-15_v1.5: "v1"
   15-15_v2.0: "v2"

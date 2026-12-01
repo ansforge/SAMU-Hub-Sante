@@ -38,6 +38,8 @@ public class Constants {
     public static final String USE_CASE_TAG = "use_case";
     public static final String REFUSED_TAG = "refused";
     public static final String UNKNOWN = "unknown";
+    // same value as in the ars column of the topology, unlike the other labels
+    public static final String UNKNOWN_ARS = "UNKNOWN";
     public static final String FR_HEALTH_PREFIX = "fr.health";
     public static final String FR_FIRE_PREFIX = "fr.fire";
     public static final String FR_CISU_PREFIX = "fr.cisu";

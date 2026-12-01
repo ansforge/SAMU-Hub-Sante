@@ -21,6 +21,7 @@ public record ClientProperties(
         String clientId,
         boolean useXml,
         String editor,
+        String ars,
         List<PerimeterDefinition> perimeters,
         List<String> inhibitedUseCases) {
 
