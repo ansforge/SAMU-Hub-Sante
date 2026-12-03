@@ -20,6 +20,7 @@ clients:
         versions:
           - '1.0'
     editor: default-editor
+    ars: IDF
     lrmPerimeterVersions:
       - '1.5'
       - '2.0'
@@ -56,6 +57,7 @@ clients:
     useXML: true
     directCISU: true
     editor: default-editor
+    ars: NA
     lrmPerimeterVersions:
       - '1.5'
       - '2.0'
@@ -120,6 +122,7 @@ clients:
         versions:
           - '1.0'
     editor: default-editor
+    ars:
     lrmPerimeterVersions:
       - '2.0'
     cisuPerimeterVersions:

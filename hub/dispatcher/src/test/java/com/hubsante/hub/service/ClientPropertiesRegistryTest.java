@@ -15,13 +15,17 @@
  */
 package com.hubsante.hub.service;
 
+import static com.hubsante.hub.config.Constants.UNKNOWN_ARS;
+import static com.hubsante.hub.testsupport.HubTestConstants.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.hubsante.hub.exception.ClientConfigurationException;
 import com.hubsante.hub.model.ClientProperties;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 
@@ -42,6 +46,52 @@ public class ClientPropertiesRegistryTest {
         assertEquals(List.of("resourcesInfoCisu"), samuV1InhibitedMessages);
 
         assertNull(clientPropertiesRegistry.get("unknown"));
+    }
+
+    @Test
+    @DisplayName("should return the ARS configured for a client, as is")
+    void shouldReturnConfiguredArs() {
+        assertEquals(SAMU_A_ARS, clientPropertiesRegistry.getClientArs(SAMU_A_ROUTING_KEY));
+        assertEquals(SAMU_B_ARS, clientPropertiesRegistry.getClientArs(SAMU_B_ROUTING_KEY));
+    }
+
+    @Test
+    @DisplayName("should load a client without ARS and return the unknown ARS")
+    void shouldReturnUnknownArsWhenMissing() {
+        assertNotNull(clientPropertiesRegistry.get(SAMU_V1_ROUTING_KEY));
+        assertEquals(UNKNOWN_ARS, clientPropertiesRegistry.getClientArs(SAMU_V1_ROUTING_KEY));
+    }
+
+    @Test
+    @DisplayName("should return the unknown ARS when the field is empty")
+    void shouldReturnUnknownArsWhenEmpty() {
+        assertNotNull(clientPropertiesRegistry.get("fr.health.samuV2"));
+        assertEquals(UNKNOWN_ARS, clientPropertiesRegistry.getClientArs("fr.health.samuV2"));
+    }
+
+    @Test
+    @DisplayName("should return the unknown ARS when the field is blank")
+    void shouldReturnUnknownArsWhenBlank() {
+        String yaml =
+                """
+                clients:
+                  - client_id: fr.health.samuA
+                    perimeters:
+                      - name: '15-15'
+                        versions: ['2.1']
+                    ars: '  '
+                """;
+        ClientPropertiesRegistry blankArsRegistry =
+                new ClientPropertiesRegistry(
+                        new ByteArrayResource(yaml.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(UNKNOWN_ARS, blankArsRegistry.getClientArs(SAMU_A_ROUTING_KEY));
+    }
+
+    @Test
+    @DisplayName("should return the unknown ARS for a client missing from the topology")
+    void shouldReturnUnknownArsForUnknownClient() {
+        assertEquals(UNKNOWN_ARS, clientPropertiesRegistry.getClientArs(SDIS_C_ROUTING_KEY));
     }
 
     @Test

@@ -43,6 +43,8 @@ public final class HubTestConstants {
 
     public static final String INCONSISTENT_ROUTING_KEY = "fr.health.no-samu";
     public static final String TEST_EDITOR = "default-editor";
+    public static final String SAMU_A_ARS = "IDF";
+    public static final String SAMU_B_ARS = "NA";
 
     public static final String NEXSIS_VHOST = HubTestScaffolding.NEXSIS_VHOST;
 

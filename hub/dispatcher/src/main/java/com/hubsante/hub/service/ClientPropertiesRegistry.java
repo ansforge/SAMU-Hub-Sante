@@ -16,6 +16,7 @@
 package com.hubsante.hub.service;
 
 import static com.hubsante.hub.config.Constants.UNKNOWN;
+import static com.hubsante.hub.config.Constants.UNKNOWN_ARS;
 
 import com.hubsante.hub.config.StructuredLogger;
 import com.hubsante.hub.exception.ClientConfigurationException;
@@ -190,5 +191,17 @@ public class ClientPropertiesRegistry {
         if (clientProperties != null && clientProperties.editor() != null) {
             return clientProperties.editor();
         } else return UNKNOWN;
+    }
+
+    public String getClientArs(String clientId) {
+        ClientProperties clientProperties = get(clientId);
+
+        // an empty YAML value is loaded as "", which Prometheus would treat as a missing label
+        if (clientProperties == null
+                || clientProperties.ars() == null
+                || clientProperties.ars().isBlank()) {
+            return UNKNOWN_ARS;
+        }
+        return clientProperties.ars();
     }
 }
