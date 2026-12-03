@@ -28,53 +28,52 @@ class SimulationUtilsTest {
     }
 
     @Test
-    void messageFeederUsesSuppliedPairForEachMessage() throws Exception {
-        Iterator<Map<String, Object>> feeder = SimulationUtils.generateMessageFeeder(
-                SimulationUtils.loadSampleFile("rs-eda.json"), alternating(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS));
+    void singleMessageFeederUsesSuppliedPairForEachMessageAndKeepsTheFixtureCaseId() throws Exception {
+        String rsEda = SimulationUtils.loadSampleFile("rs-eda.json");
+        String fixtureCaseId = jsonMapper.readTree(rsEda).findValue("caseId").asText();
+        Iterator<Map<String, Object>> feeder = SimulationUtils.generateFlowFeeder(
+                List.of(rsEda), alternating(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS));
 
         for (ClientPair expected : List.of(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS, SAMU1_TO_NEXSIS)) {
             Map<String, Object> entry = feeder.next();
 
             assertThat(pairOf(entry)).isEqualTo(expected);
-            assertAddressedTo(entry.get("message"), expected);
+            assertAddressedTo(entry.get(SimulationUtils.messageKey(0)), expected);
+            assertThat(caseIdOf(entry.get(SimulationUtils.messageKey(0)))).isEqualTo(fixtureCaseId);
         }
     }
 
     @Test
-    void rsFlowFeederUsesSamePairAndCaseIdForBothMessages() throws Exception {
-        Iterator<Map<String, Object>> feeder = SimulationUtils.generateRsFlowFeeder(
-                SimulationUtils.loadSampleFile("rs-ri.json"), SimulationUtils.loadSampleFile("rs-sr.json"),
+    void chainFeederUsesSamePairAndCaseIdForEveryMessage() throws Exception {
+        Iterator<Map<String, Object>> feeder = SimulationUtils.generateFlowFeeder(
+                List.of(SimulationUtils.loadSampleFile("rs-ri.json"), SimulationUtils.loadSampleFile("rs-sr.json"),
+                        SimulationUtils.loadSampleFile("rs-sr.json")),
                 alternating(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS));
 
         for (ClientPair expected : List.of(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS)) {
             Map<String, Object> entry = feeder.next();
 
             assertThat(pairOf(entry)).isEqualTo(expected);
-            assertAddressedTo(entry.get("rsRiMessage"), expected);
-            assertAddressedTo(entry.get("rsSrMessage"), expected);
-            String caseId = caseIdOf(entry.get("rsRiMessage"));
+            String caseId = caseIdOf(entry.get(SimulationUtils.messageKey(0)));
             assertThat(caseId).startsWith(expected.senderId() + "_");
-            assertThat(caseIdOf(entry.get("rsSrMessage"))).isEqualTo(caseId);
+            for (int i = 0; i < 3; i++) {
+                assertAddressedTo(entry.get(SimulationUtils.messageKey(i)), expected);
+                assertThat(caseIdOf(entry.get(SimulationUtils.messageKey(i)))).isEqualTo(caseId);
+            }
         }
     }
 
     @Test
-    void rcRiFlowFeederUsesSamePairAndCaseIdForBothMessages() throws Exception {
-        ClientPair nexsisToSamu1 = new ClientPair("fr.fire.nexsis.sdisZ", "fr.health.test.samu1-v3");
-        ClientPair nexsisToSamu2 = new ClientPair("fr.fire.nexsis.sdisZ", "fr.health.test.samu2-v3");
-        Iterator<Map<String, Object>> feeder = SimulationUtils.generateRcRiFlowFeeder(
-                SimulationUtils.loadSampleFile("rc-ri.json"), alternating(nexsisToSamu1, nexsisToSamu2));
+    void chainFeederDrawsANewCaseIdForEachEntry() throws Exception {
+        String rcRi = SimulationUtils.loadSampleFile("rc-ri.json");
+        ClientPair nexsisToSamu = new ClientPair("fr.fire.nexsis.sdisZ", "fr.health.test.samu1-v3");
+        Iterator<Map<String, Object>> feeder = SimulationUtils.generateFlowFeeder(
+                List.of(rcRi, rcRi), () -> nexsisToSamu);
 
-        for (ClientPair expected : List.of(nexsisToSamu1, nexsisToSamu2)) {
-            Map<String, Object> entry = feeder.next();
+        String first = caseIdOf(feeder.next().get(SimulationUtils.messageKey(0)));
+        String second = caseIdOf(feeder.next().get(SimulationUtils.messageKey(0)));
 
-            assertThat(pairOf(entry)).isEqualTo(expected);
-            assertAddressedTo(entry.get("rcRiNewMessage"), expected);
-            assertAddressedTo(entry.get("rcRiUpdateMessage"), expected);
-            String caseId = caseIdOf(entry.get("rcRiNewMessage"));
-            assertThat(caseId).startsWith(expected.senderId() + "_");
-            assertThat(caseIdOf(entry.get("rcRiUpdateMessage"))).isEqualTo(caseId);
-        }
+        assertThat(first).isNotEqualTo(second);
     }
 
     private static Supplier<ClientPair> alternating(ClientPair first, ClientPair second) {

@@ -9,6 +9,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -20,12 +21,20 @@ public final class LoadProfile {
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
             .build();
 
-    private record LoadProfileFile(Map<String, Map<String, Double>> circulations) {}
+    public record Flow(double rate, List<String> messages) {
+        public Flow {
+            messages = List.copyOf(messages);
+        }
+    }
+
+    private record FlowEntry(Double rate, List<String> messages) {}
+
+    private record LoadProfileFile(Map<String, List<FlowEntry>> circulations) {}
 
     private final Path source;
-    private final Map<String, Map<String, Double>> circulations;
+    private final Map<String, List<Flow>> circulations;
 
-    private LoadProfile(Path source, Map<String, Map<String, Double>> circulations) {
+    private LoadProfile(Path source, Map<String, List<Flow>> circulations) {
         this.source = source;
         this.circulations = Map.copyOf(circulations);
     }
@@ -52,17 +61,36 @@ public final class LoadProfile {
         }
 
         List<String> errors = new ArrayList<>();
-        file.circulations().forEach((circulation, flows) -> {
-            if (flows == null) {
-                errors.add(String.format("Circulation %s must map each message type to a rate", circulation));
+        Map<String, List<Flow>> circulations = new HashMap<>();
+        file.circulations().forEach((circulation, entries) -> {
+            if (entries == null || entries.isEmpty()) {
+                errors.add(String.format("Circulation %s must list at least one flow", circulation));
                 return;
             }
-            flows.forEach((type, rate) -> {
-                if (rate == null || rate < 0) {
-                    errors.add(String.format("Invalid rate %s for type %s of circulation %s: expected a number >= 0",
-                            rate, type, circulation));
+            List<Flow> flows = new ArrayList<>();
+            for (int i = 0; i < entries.size(); i++) {
+                FlowEntry entry = entries.get(i);
+                String flow = String.format("flow #%d of circulation %s", i + 1, circulation);
+                if (entry == null) {
+                    errors.add(String.format("Empty %s", flow));
+                    continue;
                 }
-            });
+                boolean valid = true;
+                if (entry.rate() == null || entry.rate() < 0) {
+                    errors.add(String.format("Invalid rate %s for %s: expected a number >= 0", entry.rate(), flow));
+                    valid = false;
+                }
+                if (entry.messages() == null || entry.messages().isEmpty()
+                        || entry.messages().stream().anyMatch(message -> message == null || message.isBlank())) {
+                    errors.add(String.format("Invalid messages %s for %s: expected a non-empty list of sample names",
+                            entry.messages(), flow));
+                    valid = false;
+                }
+                if (valid) {
+                    flows.add(new Flow(entry.rate(), entry.messages()));
+                }
+            }
+            circulations.put(circulation, flows);
         });
 
         if (!errors.isEmpty()) {
@@ -71,20 +99,15 @@ public final class LoadProfile {
             throw new LoadProfileException(message.toString());
         }
 
-        return new LoadProfile(path, file.circulations());
+        return new LoadProfile(path, circulations);
     }
 
-    public double rate(String circulation, String type) {
-        Map<String, Double> flows = circulations.get(circulation);
+    public List<Flow> flows(String circulation) {
+        List<Flow> flows = circulations.get(circulation);
         if (flows == null) {
             throw new LoadProfileException(
                     String.format("Circulation %s is missing from load profile %s", circulation, source));
         }
-        Double rate = flows.get(type);
-        if (rate == null) {
-            throw new LoadProfileException(
-                    String.format("Type %s of circulation %s is missing from load profile %s", type, circulation, source));
-        }
-        return rate;
+        return flows;
     }
 }

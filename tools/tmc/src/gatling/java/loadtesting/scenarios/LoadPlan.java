@@ -1,0 +1,96 @@
+package loadtesting.scenarios;
+
+import loadtesting.SimulationUtils;
+import loadtesting.clients.ClientPool;
+import loadtesting.clients.ClientPropertiesRegistry;
+import loadtesting.profile.LoadProfile;
+import loadtesting.profile.LoadProfile.Flow;
+import loadtesting.profile.LoadProfileException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+import static loadtesting.Constants.NEXSIS_CLIENT_ID;
+
+public final class LoadPlan {
+    private static final Logger log = LoggerFactory.getLogger(LoadPlan.class);
+
+    public record PlannedFlow(Circulation circulation, int index, Flow flow) {
+        public double usersPerSecond() {
+            return flow.rate();
+        }
+
+        public String name() {
+            return circulation.scenarioName(index, flow);
+        }
+    }
+
+    public static final List<Circulation> CIRCULATIONS = List.of(
+            new Circulation("15-gps", "15-gps_v1.3",
+                    ClientPropertiesRegistry::getGpsClients, ClientPropertiesRegistry::getGpsClients),
+            new Circulation("15-smur", "15-smur_v1.7",
+                    ClientPropertiesRegistry::getSmurClients, ClientPropertiesRegistry::getSmurClients),
+            new Circulation("15-15-direct-v3", "15-15_v2.1",
+                    ClientPropertiesRegistry::getSamuV3Clients, ClientPropertiesRegistry::getSamuV3Clients),
+            new Circulation("15-15-conversion-v3-v1", "15-15_v2.1",
+                    ClientPropertiesRegistry::getSamuV3Clients, ClientPropertiesRegistry::getSamuV1Clients),
+            new Circulation("15-18-direct", "15-nexsis_v1.9",
+                    ClientPropertiesRegistry::getDirectCisuClients, registry -> ClientPool.of(NEXSIS_CLIENT_ID)),
+            new Circulation("15-18-transcode", "15-15_v2.1",
+                    ClientPropertiesRegistry::getTranscodingCisuClients, registry -> ClientPool.of(NEXSIS_CLIENT_ID)),
+            new Circulation("18-15-transcode", "15-nexsis_vactive",
+                    registry -> ClientPool.of(NEXSIS_CLIENT_ID), ClientPropertiesRegistry::getTranscodingCisuClients)
+    );
+
+    private LoadPlan() {}
+
+    public static List<PlannedFlow> plan(List<Circulation> circulations, Set<String> selected, LoadProfile profile) {
+        List<String> availableKeys = circulations.stream().map(Circulation::key).toList();
+        List<String> unknownKeys = selected.stream().filter(key -> !availableKeys.contains(key)).sorted().toList();
+        if (!unknownKeys.isEmpty()) {
+            throw new IllegalArgumentException(String.format(
+                    "Unknown circulation(s) in TMC_SCENARIOS: %s, available: %s", unknownKeys, availableKeys));
+        }
+
+        List<PlannedFlow> plan = new ArrayList<>();
+        for (Circulation circulation : circulations) {
+            if (!selected.isEmpty() && !selected.contains(circulation.key())) {
+                log.info("Circulation {} skipped: not in TMC_SCENARIOS", circulation.key());
+                continue;
+            }
+            List<Flow> flows = profile.flows(circulation.key());
+            for (int i = 0; i < flows.size(); i++) {
+                PlannedFlow planned = new PlannedFlow(circulation, i + 1, flows.get(i));
+                if (planned.usersPerSecond() == 0) {
+                    log.info("Flow {} skipped: rate is 0", planned.name());
+                    continue;
+                }
+                checkSamplesExist(planned);
+                plan.add(planned);
+            }
+        }
+
+        if (plan.isEmpty()) {
+            throw new IllegalStateException("Nothing to inject: no circulation selected or every rate is 0");
+        }
+        return plan;
+    }
+
+    public static int longestChain(List<PlannedFlow> plan) {
+        return plan.stream().mapToInt(planned -> planned.flow().messages().size()).max().orElse(0);
+    }
+
+    private static void checkSamplesExist(PlannedFlow planned) {
+        for (String sample : planned.flow().messages()) {
+            try {
+                SimulationUtils.loadSampleFile(sample);
+            } catch (Exception e) {
+                throw new LoadProfileException(String.format(
+                        "Sample %s of flow %s not found in messages resources", sample, planned.name()), e);
+            }
+        }
+    }
+}

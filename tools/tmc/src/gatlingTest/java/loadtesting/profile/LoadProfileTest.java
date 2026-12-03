@@ -1,11 +1,13 @@
 package loadtesting.profile;
 
+import loadtesting.profile.LoadProfile.Flow;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -16,152 +18,147 @@ class LoadProfileTest {
     Path tempDir;
 
     @Test
-    void loadsRatesPerCirculationAndType() throws IOException {
-        LoadProfile profile = LoadProfile.load(write(circulationsWith("5", "42", "17")));
+    void loadsFlowsPerCirculation() throws IOException {
+        LoadProfile profile = LoadProfile.load(write("""
+                circulations:
+                  15-15-direct-v3:
+                    - rate: 42
+                      messages: [rs-eda-maj.json]
+                    - rate: 5
+                      messages: [rs-eda.json]
+                  18-15-transcode:
+                    - rate: 5.67
+                      messages:
+                        - rc-ri-creation.json
+                        - rc-ri-maj-1.json
+                        - rc-ri-maj-2.json
+                """));
 
-        assertThat(profile.rate("15-15-direct-v3", "CreateCaseHealthWrapper")).isEqualTo(5.0);
-        assertThat(profile.rate("15-15-direct-v3", "CreateCaseHealthUpdateWrapper")).isEqualTo(42.0);
-        assertThat(profile.rate("18-15-transcode", "ResourcesInfoCisuWrapper")).isEqualTo(17.0);
-    }
-
-    @Test
-    void acceptsFractionalRates() throws IOException {
-        LoadProfile profile = LoadProfile.load(write(circulationsWith("0.5", "5", "17")));
-
-        assertThat(profile.rate("15-15-direct-v3", "CreateCaseHealthWrapper")).isEqualTo(0.5);
+        assertThat(profile.flows("15-15-direct-v3")).containsExactly(
+                new Flow(42.0, List.of("rs-eda-maj.json")),
+                new Flow(5.0, List.of("rs-eda.json")));
+        assertThat(profile.flows("18-15-transcode")).containsExactly(
+                new Flow(5.67, List.of("rc-ri-creation.json", "rc-ri-maj-1.json", "rc-ri-maj-2.json")));
     }
 
     @Test
     void zeroRateIsKeptToDisableTheFlow() throws IOException {
-        LoadProfile profile = LoadProfile.load(write(circulationsWith("0", "5", "17")));
+        LoadProfile profile = LoadProfile.load(write(flowWith("0", "[rs-eda.json]")));
 
-        assertThat(profile.rate("15-15-direct-v3", "CreateCaseHealthWrapper")).isZero();
+        assertThat(profile.flows("15-15-direct-v3")).containsExactly(new Flow(0.0, List.of("rs-eda.json")));
     }
 
     @Test
     void missingCirculationLookupFails() throws IOException {
-        Path file = write(circulationsWith("5", "42", "17"));
+        Path file = write(flowWith("5", "[rs-eda.json]"));
         LoadProfile profile = LoadProfile.load(file);
 
-        assertThatThrownBy(() -> profile.rate("15-smur", "CreateCaseHealthWrapper"))
+        assertThatThrownBy(() -> profile.flows("15-smur"))
                 .isInstanceOf(LoadProfileException.class)
                 .hasMessageContaining("15-smur")
                 .hasMessageContaining(file.toString());
     }
 
     @Test
-    void missingTypeLookupFails() throws IOException {
-        Path file = write(circulationsWith("5", "42", "17"));
-        LoadProfile profile = LoadProfile.load(file);
-
-        assertThatThrownBy(() -> profile.rate("18-15-transcode", "CreateCaseWrapper"))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("18-15-transcode")
-                .hasMessageContaining("CreateCaseWrapper")
-                .hasMessageContaining(file.toString());
-    }
-
-    @Test
     void negativeRateFails() throws IOException {
-        Path file = write(circulationsWith("-1", "42", "17"));
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("15-15-direct-v3")
-                .hasMessageContaining("CreateCaseHealthWrapper");
+        assertInvalid(flowWith("-1", "[rs-eda.json]"), "15-15-direct-v3", "rate");
     }
 
     @Test
-    void nonNumericRateFails() throws IOException {
-        Path file = write(circulationsWith("\"fast\"", "42", "17"));
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("15-15-direct-v3")
-                .hasMessageContaining("CreateCaseHealthWrapper");
-    }
-
-    @Test
-    void numericStringRateFails() throws IOException {
-        Path file = write(circulationsWith("\"5\"", "42", "17"));
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("15-15-direct-v3")
-                .hasMessageContaining("CreateCaseHealthWrapper");
+    void missingRateFails() throws IOException {
+        assertInvalid("""
+                circulations:
+                  15-15-direct-v3:
+                    - messages: [rs-eda.json]
+                """, "15-15-direct-v3", "rate");
     }
 
     @Test
     void emptyRateFails() throws IOException {
-        Path file = write(circulationsWith("", "42", "17"));
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("15-15-direct-v3")
-                .hasMessageContaining("CreateCaseHealthWrapper");
+        assertInvalid(flowWith("", "[rs-eda.json]"), "15-15-direct-v3", "rate");
     }
 
     @Test
-    void reportsEveryInvalidRateAtOnce() throws IOException {
-        Path file = write(circulationsWith("-1", "42", "-2"));
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("CreateCaseHealthWrapper")
-                .hasMessageContaining("ResourcesInfoCisuWrapper");
+    void nonNumericRateFails() throws IOException {
+        assertInvalid(flowWith("\"fast\"", "[rs-eda.json]"), "15-15-direct-v3", "rate");
     }
 
     @Test
-    void emptyCirculationFails() throws IOException {
-        Path file = write("""
+    void numericStringRateFails() throws IOException {
+        assertInvalid(flowWith("\"5\"", "[rs-eda.json]"), "15-15-direct-v3", "rate");
+    }
+
+    @Test
+    void missingMessagesFails() throws IOException {
+        assertInvalid("""
                 circulations:
                   15-15-direct-v3:
-                """);
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("15-15-direct-v3");
+                    - rate: 5
+                """, "15-15-direct-v3", "messages");
     }
 
     @Test
-    void circulationThatIsNotAMapFails() throws IOException {
-        Path file = write("""
-                circulations:
-                  15-15-direct-v3: 5
-                """);
+    void emptyMessagesFails() throws IOException {
+        assertInvalid(flowWith("5", "[]"), "15-15-direct-v3", "messages");
+    }
 
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("15-15-direct-v3");
+    @Test
+    void blankMessageFails() throws IOException {
+        assertInvalid(flowWith("5", "[rs-eda.json, \" \"]"), "15-15-direct-v3", "messages");
+    }
+
+    @Test
+    void circulationWithoutFlowFails() throws IOException {
+        assertInvalid("""
+                circulations:
+                  15-15-direct-v3:
+                """, "15-15-direct-v3");
+    }
+
+    @Test
+    void circulationWithEmptyFlowListFails() throws IOException {
+        assertInvalid("""
+                circulations:
+                  15-15-direct-v3: []
+                """, "15-15-direct-v3");
+    }
+
+    @Test
+    void unknownFlowPropertyFails() throws IOException {
+        assertInvalid("""
+                circulations:
+                  15-15-direct-v3:
+                    - rates: 5
+                      messages: [rs-eda.json]
+                """, "rates");
+    }
+
+    @Test
+    void reportsEveryInvalidFlowAtOnce() throws IOException {
+        assertInvalid("""
+                circulations:
+                  15-15-direct-v3:
+                    - rate: -1
+                      messages: [rs-eda.json]
+                  18-15-transcode:
+                    - rate: 5
+                      messages: []
+                """, "15-15-direct-v3", "18-15-transcode");
     }
 
     @Test
     void missingCirculationsBlockFails() throws IOException {
-        Path file = write("circulations:\n");
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("circulations")
-                .hasMessageContaining(file.toString());
+        assertInvalid("circulations:\n", "circulations");
     }
 
     @Test
     void unknownRootPropertyFails() throws IOException {
-        Path file = write("circulation:\n  15-15-direct-v3:\n    CreateCaseHealthWrapper: 5\n");
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining("circulation")
-                .hasMessageContaining(file.toString());
+        assertInvalid("circulation:\n  15-15-direct-v3: []\n", "circulation");
     }
 
     @Test
     void emptyFileFails() throws IOException {
-        Path file = write("");
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining(file.toString());
+        assertInvalid("");
     }
 
     @Test
@@ -175,22 +172,16 @@ class LoadProfileTest {
 
     @Test
     void invalidYamlFails() throws IOException {
-        Path file = write("circulations: [\n  - a\n");
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining(file.toString());
+        assertInvalid("circulations: [\n  - a\n");
     }
 
     @Test
-    void duplicatedTypeFails() throws IOException {
-        Path file = write(circulationsWith("5", "42", "17").replace(
-                "    ResourcesInfoCisuWrapper: 17\n",
-                "    ResourcesInfoCisuWrapper: 17\n    ResourcesInfoCisuWrapper: 3\n"));
-
-        assertThatThrownBy(() -> LoadProfile.load(file))
-                .isInstanceOf(LoadProfileException.class)
-                .hasMessageContaining(file.toString());
+    void duplicatedCirculationFails() throws IOException {
+        assertInvalid(flowWith("5", "[rs-eda.json]") + """
+                  15-15-direct-v3:
+                    - rate: 1
+                      messages: [rs-eda.json]
+                """);
     }
 
     @Test
@@ -204,15 +195,26 @@ class LoadProfileTest {
         assertThat(LoadProfile.configurationPath("/tmp/profile.yaml")).isEqualTo(Path.of("/tmp/profile.yaml"));
     }
 
-    private static String circulationsWith(String eda, String maj, String rcRi) {
+    private void assertInvalid(String content, String... expectedFragments) throws IOException {
+        Path file = write(content);
+
+        assertThatThrownBy(() -> LoadProfile.load(file))
+                .isInstanceOf(LoadProfileException.class)
+                .hasMessageContaining(file.toString())
+                .satisfies(error -> {
+                    for (String fragment : expectedFragments) {
+                        assertThat(error.getMessage()).contains(fragment);
+                    }
+                });
+    }
+
+    private static String flowWith(String rate, String messages) {
         return """
                 circulations:
                   15-15-direct-v3:
-                    CreateCaseHealthWrapper: %s
-                    CreateCaseHealthUpdateWrapper: %s
-                  18-15-transcode:
-                    ResourcesInfoCisuWrapper: %s
-                """.formatted(eda, maj, rcRi);
+                    - rate: %s
+                      messages: %s
+                """.formatted(rate, messages);
     }
 
     private Path write(String content) throws IOException {
