@@ -23,6 +23,8 @@ public class Constants {
     public static final String VHOST_TAG = "vhost";
     public static final String EDITOR_TAG = "editor";
     public static final String RECIPIENT_ID_TAG = "recipient";
+    public static final String SENDER_ARS_TAG = "sender_ars";
+    public static final String RECIPIENT_ARS_TAG = "recipient_ars";
     public static final String METRIC_MESSAGE_PROCESSING = "message.processing";
     public static final String SENDER_SPAN_TAG = "hubsante.sender";
     public static final String RECIPIENT_SPAN_TAG = "hubsante.recipient";
@@ -34,8 +36,12 @@ public class Constants {
     public static final String DISTRIBUTION_ID_UNAVAILABLE =
             "distributionId_could_not_be_extracted";
     public static final String DISPATCHED_MESSAGE = "dispatch.message";
+    public static final String DISPATCHED_REFERENCE = "dispatch.reference";
     public static final String USE_CASE_TAG = "use_case";
+    public static final String REFUSED_TAG = "refused";
     public static final String UNKNOWN = "unknown";
+    // same value as in the ars column of the topology, unlike the other labels
+    public static final String UNKNOWN_ARS = "UNKNOWN";
     public static final String FR_HEALTH_PREFIX = "fr.health";
     public static final String FR_FIRE_PREFIX = "fr.fire";
     public static final String FR_CISU_PREFIX = "fr.cisu";

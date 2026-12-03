@@ -48,6 +48,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
@@ -466,39 +467,92 @@ public class MessageHandler {
         structuredLog.debug(receivedEdxl);
     }
 
+    /**
+     * Recipient and use case come from the message log context, bound when the message (or only its
+     * envelope) was read, and fall back to {@code unknown}.
+     */
     protected void publishErrorMetric(String error, String sender) {
-        String editor = hubConfig.getClientPropertiesRegistry().getClientEditor(sender);
+        ClientPropertiesRegistry clients = hubConfig.getClientPropertiesRegistry();
+        String editor = clients.getClientEditor(sender);
+        String recipient = fromLogContext(LogConstants.RECIPIENT_ID);
         registry.counter(
                         DISPATCH_ERROR,
                         REASON_TAG,
                         error,
                         CLIENT_ID_TAG,
                         sender,
+                        RECIPIENT_ID_TAG,
+                        recipient,
+                        SENDER_ARS_TAG,
+                        clients.getClientArs(sender),
+                        RECIPIENT_ARS_TAG,
+                        clients.getClientArs(recipient),
                         VHOST_TAG,
                         sanitizeVhostForProm(hubConfig.getVhost()),
+                        USE_CASE_TAG,
+                        fromLogContext(LogConstants.MESSAGE_TYPE),
                         EDITOR_TAG,
                         editor)
                 .increment();
     }
 
+    private static String fromLogContext(LogConstants key) {
+        return Optional.ofNullable(MDC.get(key.getKey())).orElse(UNKNOWN);
+    }
+
+    /**
+     * Counts a dispatched message: acknowledgements (see {@link #isAckMessage}) go to {@code
+     * dispatch.reference} with their refused flag, every other message to {@code
+     * dispatch.message}.
+     */
     protected void publishMetrics(EdxlMessage edxlMessage, Message amqpMessage) {
         String sender = getSenderFromRoutingKey(amqpMessage);
-        String useCase = getUseCaseFromMessage(edxlMessage.getFirstContentMessage());
-        String editor = hubConfig.getClientPropertiesRegistry().getClientEditor(sender);
+        ClientPropertiesRegistry clients = hubConfig.getClientPropertiesRegistry();
+        String editor = clients.getClientEditor(sender);
         String recipient = getRecipientID(edxlMessage);
+        String senderArs = clients.getClientArs(sender);
+        String recipientArs = clients.getClientArs(recipient);
+        String vhost = sanitizeVhostForProm(hubConfig.getVhost());
+        ReferenceWrapper ackMessage = isAckMessage(edxlMessage);
 
-        registry.counter(
-                        DISPATCHED_MESSAGE,
-                        CLIENT_ID_TAG,
-                        sender,
-                        RECIPIENT_ID_TAG,
-                        recipient,
-                        VHOST_TAG,
-                        sanitizeVhostForProm(hubConfig.getVhost()),
-                        USE_CASE_TAG,
-                        useCase,
-                        EDITOR_TAG,
-                        editor)
-                .increment();
+        if (Objects.nonNull(ackMessage)) {
+            boolean refused =
+                    Optional.ofNullable(ackMessage.getReference().getRefused()).orElse(false);
+            registry.counter(
+                            DISPATCHED_REFERENCE,
+                            CLIENT_ID_TAG,
+                            sender,
+                            RECIPIENT_ID_TAG,
+                            recipient,
+                            SENDER_ARS_TAG,
+                            senderArs,
+                            RECIPIENT_ARS_TAG,
+                            recipientArs,
+                            VHOST_TAG,
+                            vhost,
+                            EDITOR_TAG,
+                            editor,
+                            REFUSED_TAG,
+                            String.valueOf(refused))
+                    .increment();
+        } else {
+            registry.counter(
+                            DISPATCHED_MESSAGE,
+                            CLIENT_ID_TAG,
+                            sender,
+                            RECIPIENT_ID_TAG,
+                            recipient,
+                            SENDER_ARS_TAG,
+                            senderArs,
+                            RECIPIENT_ARS_TAG,
+                            recipientArs,
+                            VHOST_TAG,
+                            vhost,
+                            USE_CASE_TAG,
+                            getUseCaseFromMessage(edxlMessage.getFirstContentMessage()),
+                            EDITOR_TAG,
+                            editor)
+                    .increment();
+        }
     }
 }
