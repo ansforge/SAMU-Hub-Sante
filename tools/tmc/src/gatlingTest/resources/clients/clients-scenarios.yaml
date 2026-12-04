@@ -19,6 +19,10 @@ clients:
     perimeters:
       - name: 15-15
         versions: ["1.5"]
+  - client_id: fr.health.test.samu2-v1
+    perimeters:
+      - name: 15-15
+        versions: ["1.5"]
   - client_id: fr.health.test.samu-direct-cisu-v3
     perimeters:
       - name: 15-nexsis

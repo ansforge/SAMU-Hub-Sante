@@ -29,6 +29,7 @@ class LoadPlanTest {
     private static final String SAMU1_V3 = "fr.health.test.samu1-v3";
     private static final String SAMU2_V3 = "fr.health.test.samu2-v3";
     private static final String SAMU1_V1 = "fr.health.test.samu1-v1";
+    private static final String SAMU2_V1 = "fr.health.test.samu2-v1";
     private static final String SAMU_DIRECT_CISU = "fr.health.test.samu-direct-cisu-v3";
     private static final String SAMU_HYBRID = "fr.health.test.samu-hybrid-v3";
     private static final String NEXSIS = "fr.fire.nexsis.sdisZ";
@@ -175,11 +176,14 @@ class LoadPlanTest {
     static Stream<Arguments> circulations() {
         Set<String> samuV3 = Set.of(SAMU1_V3, SAMU2_V3, SAMU_HYBRID);
         Set<String> transcodingCisu = Set.of(SAMU1_V3, SAMU2_V3);
+        Set<String> samuV1 = Set.of(SAMU1_V1, SAMU2_V1);
         return Stream.of(
                 Arguments.of("15-gps", "15-gps_v1.3", Set.of(SAMU1_V3, SAMU2_V3), Set.of(SAMU1_V3, SAMU2_V3)),
                 Arguments.of("15-smur", "15-smur_v1.7", Set.of(SAMU1_V3, SAMU2_V3), Set.of(SAMU1_V3, SAMU2_V3)),
                 Arguments.of("15-15-direct-v3", "15-15_v2.1", samuV3, samuV3),
-                Arguments.of("15-15-conversion-v3-v1", "15-15_v2.1", samuV3, Set.of(SAMU1_V1)),
+                Arguments.of("15-15-direct-v1", "15-15_v1.5", samuV1, samuV1),
+                Arguments.of("15-15-conversion-v1-v3", "15-15_v1.5", samuV1, samuV3),
+                Arguments.of("15-15-conversion-v3-v1", "15-15_v2.1", samuV3, samuV1),
                 Arguments.of("15-18-direct", "15-nexsis_v1.9", Set.of(SAMU_DIRECT_CISU, SAMU_HYBRID), Set.of(NEXSIS)),
                 Arguments.of("15-18-transcode", "15-15_v2.1", transcodingCisu, Set.of(NEXSIS)),
                 Arguments.of("18-15-transcode", "15-nexsis_vactive", Set.of(NEXSIS), transcodingCisu));
