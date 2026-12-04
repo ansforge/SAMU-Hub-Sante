@@ -81,7 +81,7 @@ configurations.all {
 
 tasks.register('runGatlingSimulations', JavaExec) {
     group = 'gatling'
-    description = 'Run loadtesting.simulations.TmcSimulation: all scenarios, or the subset given by -Pscenarios=15-gps,15-18-persistance, in parallel.'
+    description = 'Run loadtesting.simulations.TmcSimulation: all scenarios, or the subset given by -Pscenarios=15-15-direct-v3,18-15-transcode, in parallel, at the rates of the load profile.'
 
     classpath = sourceSets.gatling.runtimeClasspath
     mainClass = 'io.gatling.app.Gatling'
