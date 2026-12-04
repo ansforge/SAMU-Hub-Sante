@@ -43,6 +43,8 @@ public final class LoadPlan {
                     ClientPropertiesRegistry::getSamuV3Clients, ClientPropertiesRegistry::getSamuV1Clients),
             new Circulation("15-18-direct", "15-nexsis_v1.9",
                     ClientPropertiesRegistry::getDirectCisuClients, registry -> ClientPool.of(NEXSIS_CLIENT_ID)),
+            new Circulation("18-15-direct", "15-nexsis_vactive",
+                    registry -> ClientPool.of(NEXSIS_CLIENT_ID), ClientPropertiesRegistry::getDirectCisuClients),
             new Circulation("15-18-transcode", "15-15_v2.1",
                     ClientPropertiesRegistry::getTranscodingCisuClients, registry -> ClientPool.of(NEXSIS_CLIENT_ID)),
             new Circulation("18-15-transcode", "15-nexsis_vactive",

@@ -185,6 +185,7 @@ class LoadPlanTest {
                 Arguments.of("15-15-conversion-v1-v3", "15-15_v1.5", samuV1, samuV3),
                 Arguments.of("15-15-conversion-v3-v1", "15-15_v2.1", samuV3, samuV1),
                 Arguments.of("15-18-direct", "15-nexsis_v1.9", Set.of(SAMU_DIRECT_CISU, SAMU_HYBRID), Set.of(NEXSIS)),
+                Arguments.of("18-15-direct", "15-nexsis_vactive", Set.of(NEXSIS), Set.of(SAMU_DIRECT_CISU, SAMU_HYBRID)),
                 Arguments.of("15-18-transcode", "15-15_v2.1", transcodingCisu, Set.of(NEXSIS)),
                 Arguments.of("18-15-transcode", "15-nexsis_vactive", Set.of(NEXSIS), transcodingCisu));
     }
