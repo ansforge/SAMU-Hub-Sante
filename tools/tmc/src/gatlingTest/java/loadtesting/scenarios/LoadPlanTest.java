@@ -35,6 +35,10 @@ class LoadPlanTest {
     private static final String NEXSIS = "fr.fire.nexsis.sdisZ";
     private static final String SMUR1 = "fr.health.test.smur1";
     private static final String SMUR2 = "fr.health.test.smur2";
+    private static final String CAP = "fr.health.si-cap";
+    private static final String PORTAIL = "fr.health.si-samu";
+    private static final String CNR114 = "fr.health.cnr114";
+    private static final String SAS = "fr.health.ptfsas";
 
     private static final Circulation DIRECT = circulation("15-15-direct-v3");
     private static final Circulation TRANSCODE = circulation("18-15-transcode");
@@ -189,7 +193,16 @@ class LoadPlanTest {
                 Arguments.of("15-18-direct", "15-nexsis_v1.9", Set.of(SAMU_DIRECT_CISU, SAMU_HYBRID), Set.of(NEXSIS)),
                 Arguments.of("18-15-direct", "15-nexsis_vactive", Set.of(NEXSIS), Set.of(SAMU_DIRECT_CISU, SAMU_HYBRID)),
                 Arguments.of("15-18-transcode", "15-15_v2.1", transcodingCisu, Set.of(NEXSIS)),
-                Arguments.of("18-15-transcode", "15-nexsis_vactive", Set.of(NEXSIS), transcodingCisu));
+                Arguments.of("18-15-transcode", "15-nexsis_vactive", Set.of(NEXSIS), transcodingCisu),
+                Arguments.of("15-cap-v3", "15-15_v2.1", samuV3, Set.of(CAP)),
+                Arguments.of("cap-15-v3", "15-15_v2.1", Set.of(CAP), samuV3),
+                Arguments.of("15-cap-v1", "15-15_v1.5", samuV1, Set.of(CAP)),
+                Arguments.of("cap-15-v1", "15-15_v2.1", Set.of(CAP), samuV1),
+                Arguments.of("portail-15-v3", "15-15_v2.1", Set.of(PORTAIL), samuV3),
+                Arguments.of("portail-15-v1", "15-15_v2.1", Set.of(PORTAIL), samuV1),
+                Arguments.of("15-cnr114-v3", "15-15_v2.1", samuV3, Set.of(CNR114)),
+                Arguments.of("cnr114-15-v3", "15-15_v2.1", Set.of(CNR114), samuV3),
+                Arguments.of("sas-15-v3", "15-sas_v1.0", Set.of(SAS), Set.of(SAMU1_V3, SAMU2_V3)));
     }
 
     @Test

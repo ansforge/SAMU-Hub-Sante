@@ -3,6 +3,8 @@ clients:
     perimeters:
       - name: 15-15
         versions: ["2.1"]
+      - name: 15-sas
+        versions: ["1.0"]
       - name: 15-gps
         versions: ["1.3"]
       - name: 15-smur

@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import static loadtesting.Constants.NEXSIS_CLIENT_ID;
+import static loadtesting.Constants.*;
 
 public final class LoadPlan {
     private static final Logger log = LoggerFactory.getLogger(LoadPlan.class);
@@ -48,7 +48,25 @@ public final class LoadPlan {
             new Circulation("15-18-transcode", "15-15_v2.1",
                     ClientPropertiesRegistry::getTranscodingCisuClients, registry -> ClientPool.of(NEXSIS_CLIENT_ID)),
             new Circulation("18-15-transcode", "15-nexsis_vactive",
-                    registry -> ClientPool.of(NEXSIS_CLIENT_ID), ClientPropertiesRegistry::getTranscodingCisuClients)
+                    registry -> ClientPool.of(NEXSIS_CLIENT_ID), ClientPropertiesRegistry::getTranscodingCisuClients),
+            new Circulation("15-cap-v3", "15-15_v2.1",
+                    ClientPropertiesRegistry::getSamuV3Clients, registry -> ClientPool.of(CAP_CLIENT_ID)),
+            new Circulation("cap-15-v3", "15-15_v2.1",
+                    registry -> ClientPool.of(CAP_CLIENT_ID), ClientPropertiesRegistry::getSamuV3Clients),
+            new Circulation("15-cap-v1", "15-15_v1.5",
+                    ClientPropertiesRegistry::getSamuV1Clients, registry -> ClientPool.of(CAP_CLIENT_ID)),
+            new Circulation("cap-15-v1", "15-15_v2.1",
+                    registry -> ClientPool.of(CAP_CLIENT_ID), ClientPropertiesRegistry::getSamuV1Clients),
+            new Circulation("portail-15-v3", "15-15_v2.1",
+                    registry -> ClientPool.of(PORTAIL_CLIENT_ID), ClientPropertiesRegistry::getSamuV3Clients),
+            new Circulation("portail-15-v1", "15-15_v2.1",
+                    registry -> ClientPool.of(PORTAIL_CLIENT_ID), ClientPropertiesRegistry::getSamuV1Clients),
+            new Circulation("15-cnr114-v3", "15-15_v2.1",
+                    ClientPropertiesRegistry::getSamuV3Clients, registry -> ClientPool.of(CNR114_CLIENT_ID)),
+            new Circulation("cnr114-15-v3", "15-15_v2.1",
+                    registry -> ClientPool.of(CNR114_CLIENT_ID), ClientPropertiesRegistry::getSamuV3Clients),
+            new Circulation("sas-15-v3", "15-sas_v1.0",
+                    registry -> ClientPool.of(SAS_CLIENT_ID), ClientPropertiesRegistry::getSamuSasClients)
     );
 
     private LoadPlan() {}

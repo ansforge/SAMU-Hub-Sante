@@ -19,6 +19,7 @@ public final class ClientPropertiesRegistry {
     private static final PerimeterVersion SAMU_V3 = new PerimeterVersion("15-15", "2.1");
     private static final PerimeterVersion SMUR_V3 = new PerimeterVersion("15-smur", "1.7");
     private static final PerimeterVersion NEXSIS_V3 = new PerimeterVersion("15-nexsis", "1.9");
+    private static final PerimeterVersion SAS_V1 = new PerimeterVersion("15-sas", "1.0");
 
     private static final ObjectMapper yamlMapper = JsonMapper.builder(new YAMLFactory())
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -92,6 +93,10 @@ public final class ClientPropertiesRegistry {
 
     public ClientPool getSamuSmurClients() {
         return getClientsByPerimeterVersions(List.of(SAMU_V3, SMUR_V3), List.of());
+    }
+
+    public ClientPool getSamuSasClients() {
+        return getClientsByPerimeterVersions(List.of(SAMU_V3, SAS_V1), List.of());
     }
 
     public ClientPool getSamuV1Clients() {
