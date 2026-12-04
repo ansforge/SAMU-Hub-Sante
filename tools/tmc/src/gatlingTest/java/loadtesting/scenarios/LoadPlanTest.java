@@ -33,6 +33,8 @@ class LoadPlanTest {
     private static final String SAMU_DIRECT_CISU = "fr.health.test.samu-direct-cisu-v3";
     private static final String SAMU_HYBRID = "fr.health.test.samu-hybrid-v3";
     private static final String NEXSIS = "fr.fire.nexsis.sdisZ";
+    private static final String SMUR1 = "fr.health.test.smur1";
+    private static final String SMUR2 = "fr.health.test.smur2";
 
     private static final Circulation DIRECT = circulation("15-15-direct-v3");
     private static final Circulation TRANSCODE = circulation("18-15-transcode");
@@ -178,8 +180,8 @@ class LoadPlanTest {
         Set<String> transcodingCisu = Set.of(SAMU1_V3, SAMU2_V3);
         Set<String> samuV1 = Set.of(SAMU1_V1, SAMU2_V1);
         return Stream.of(
-                Arguments.of("15-gps", "15-gps_v1.3", Set.of(SAMU1_V3, SAMU2_V3), Set.of(SAMU1_V3, SAMU2_V3)),
-                Arguments.of("15-smur", "15-smur_v1.7", Set.of(SAMU1_V3, SAMU2_V3), Set.of(SAMU1_V3, SAMU2_V3)),
+                Arguments.of("15-smur", "15-smur_v1.7", Set.of(SAMU1_V3, SAMU2_V3), Set.of(SMUR1, SMUR2)),
+                Arguments.of("smur-15", "15-smur_v1.7", Set.of(SMUR1, SMUR2), Set.of(SAMU1_V3, SAMU2_V3)),
                 Arguments.of("15-15-direct-v3", "15-15_v2.1", samuV3, samuV3),
                 Arguments.of("15-15-direct-v1", "15-15_v1.5", samuV1, samuV1),
                 Arguments.of("15-15-conversion-v1-v3", "15-15_v1.5", samuV1, samuV3),

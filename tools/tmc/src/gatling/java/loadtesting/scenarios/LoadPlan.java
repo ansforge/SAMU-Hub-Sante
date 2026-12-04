@@ -29,10 +29,10 @@ public final class LoadPlan {
     }
 
     public static final List<Circulation> CIRCULATIONS = List.of(
-            new Circulation("15-gps", "15-gps_v1.3",
-                    ClientPropertiesRegistry::getGpsClients, ClientPropertiesRegistry::getGpsClients),
             new Circulation("15-smur", "15-smur_v1.7",
-                    ClientPropertiesRegistry::getSmurClients, ClientPropertiesRegistry::getSmurClients),
+                    ClientPropertiesRegistry::getSamuSmurClients, ClientPropertiesRegistry::getSmurClients),
+            new Circulation("smur-15", "15-smur_v1.7",
+                    ClientPropertiesRegistry::getSmurClients, ClientPropertiesRegistry::getSamuSmurClients),
             new Circulation("15-15-direct-v3", "15-15_v2.1",
                     ClientPropertiesRegistry::getSamuV3Clients, ClientPropertiesRegistry::getSamuV3Clients),
             new Circulation("15-15-direct-v1", "15-15_v1.5",
