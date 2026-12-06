@@ -1,11 +1,14 @@
 package loadtesting.simulations;
 
+import io.gatling.javaapi.core.OpenInjectionStep;
 import io.gatling.javaapi.core.PopulationBuilder;
 import io.gatling.javaapi.core.Simulation;
 import loadtesting.AmqpConnectionFactory;
 import loadtesting.clients.ClientPairPicker;
 import loadtesting.clients.ClientPropertiesRegistry;
 import loadtesting.profile.LoadProfile;
+import loadtesting.profile.LoadShape;
+import loadtesting.profile.LoadShape.Level;
 import loadtesting.scenarios.Circulation;
 import loadtesting.scenarios.LoadPlan;
 import loadtesting.scenarios.LoadPlan.PlannedFlow;
@@ -44,6 +47,9 @@ public class TmcSimulation extends Simulation {
             LoadProfile loadProfile = LoadProfile.load(loadProfilePath);
             log.info("Loaded load profile from {}", loadProfilePath);
 
+            LoadShape loadShape = LoadShape.from(System::getProperty);
+            logLoadShape(loadShape, duration);
+
             List<PlannedFlow> plan = LoadPlan.plan(LoadPlan.CIRCULATIONS, selected, loadProfile);
 
             AmqpConnectionFactory connectionFactory = new AmqpConnectionFactory();
@@ -54,11 +60,16 @@ public class TmcSimulation extends Simulation {
             for (PlannedFlow planned : plan) {
                 Circulation circulation = planned.circulation();
                 ClientPairPicker picker = pickers.computeIfAbsent(circulation, c -> c.clientPairPicker(clientRegistry));
-                log.info("Flow {} selected: {} users/s on vhost {} during {}s",
-                        planned.name(), planned.usersPerSecond(), circulation.vhost(), duration);
+                List<Level> levels = loadShape.levels(planned.usersPerSecond(), duration);
+                log.info("Flow {} selected: {} -> {} users/s on vhost {} during {}s",
+                        planned.name(), planned.usersPerSecond(), levels.getLast().usersPerSecond(),
+                        circulation.vhost(), duration);
+                List<OpenInjectionStep> injection = levels.stream()
+                        .map(level -> (OpenInjectionStep) constantUsersPerSec(level.usersPerSecond()).during(level.seconds()))
+                        .toList();
                 populations.add(
                         circulation.scenarioFor(planned.index(), planned.flow(), picker, pause)
-                                .injectOpen(constantUsersPerSec(planned.usersPerSecond()).during(duration))
+                                .injectOpen(injection)
                                 .protocols(protocolsByVhost.computeIfAbsent(circulation.vhost(),
                                         connectionFactory::buildAmqpProtocolBuilder))
                 );
@@ -70,6 +81,22 @@ public class TmcSimulation extends Simulation {
         } catch (Exception e) {
             log.error("Unexpected error during load test", e);
             throw new IllegalStateException("Simulation setup failed", e);
+        }
+    }
+
+    private void logLoadShape(LoadShape loadShape, int duration) {
+        if (loadShape.mode() == LoadShape.Mode.CONSTANT) {
+            log.info("Load mode: constant");
+            if (System.getProperty(LoadShape.STEP_PROPERTY) != null || System.getProperty(LoadShape.FACTOR_PROPERTY) != null) {
+                log.info("{} and {} are ignored in constant mode", LoadShape.STEP_PROPERTY, LoadShape.FACTOR_PROPERTY);
+            }
+            return;
+        }
+        log.info("Load mode: incremental, rates multiplied by {} every {}s",
+                loadShape.factor(), loadShape.stepSeconds());
+        if (loadShape.stepSeconds() >= duration) {
+            log.warn("Step of {}s is longer than SCENARIO_DURATION ({}s): the load stays constant",
+                    loadShape.stepSeconds(), duration);
         }
     }
 

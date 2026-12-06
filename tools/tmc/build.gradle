@@ -81,7 +81,7 @@ configurations.all {
 
 tasks.register('runGatlingSimulations', JavaExec) {
     group = 'gatling'
-    description = 'Run loadtesting.simulations.TmcSimulation: all scenarios, or the subset given by -Pscenarios=15-15-direct-v3,18-15-transcode, in parallel, at the rates of the load profile.'
+    description = 'Run loadtesting.simulations.TmcSimulation: all scenarios, or the subset given by -Pscenarios=15-15-direct-v3,18-15-transcode, in parallel, at the rates of the load profile, constant or multiplied by -PloadFactor every -PloadStep seconds with -PloadMode=incremental.'
 
     classpath = sourceSets.gatling.runtimeClasspath
     mainClass = 'io.gatling.app.Gatling'
@@ -89,6 +89,11 @@ tasks.register('runGatlingSimulations', JavaExec) {
     args '-s', 'loadtesting.simulations.TmcSimulation', '-rf', layout.buildDirectory.dir('reports/gatling').get().asFile.absolutePath
     if (project.hasProperty('scenarios')) {
         environment 'TMC_SCENARIOS', project.property('scenarios')
+    }
+    [loadMode: 'tmc.load.mode', loadStep: 'tmc.load.step', loadFactor: 'tmc.load.factor'].each { property, name ->
+        if (project.hasProperty(property)) {
+            systemProperty name, project.property(property)
+        }
     }
 }
 
