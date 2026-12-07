@@ -68,6 +68,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.MDC;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
@@ -135,6 +137,34 @@ class MessageHandlerTest {
             return EDXL.deserializeJsonEDXL(json);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Could not build the test EDXL message", e);
+        }
+    }
+
+    // ─── senderForErrorMetric ─────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("senderForErrorMetric")
+    class SenderForErrorMetric {
+
+        @ParameterizedTest(name = "routing key {0}, senderID {1} -> {2}")
+        @CsvSource({
+            // health client: the senderID equals the routing key
+            "fr.health.samuA, fr.health.samuA, fr.health.samuA",
+            // health client claiming another identity: the authenticated routing key wins
+            "fr.health.samuA, fr.health.samuB, fr.health.samuA",
+            // hubex partner: the functional senderID behind the technical routing key
+            "fr.fire.sga,     fr.fire.sdisC,   fr.fire.sdisC",
+            // hubex partner claiming another domain: the routing key wins
+            "fr.fire.sga,     fr.health.samuA, fr.fire.sga",
+            // envelope unreadable, no senderID bound
+            "fr.health.samuA, ,                fr.health.samuA",
+            "fr.fire.sga,     ,                fr.fire.sga"
+        })
+        @DisplayName("should keep the EDXL senderID only when consistent with the routing key")
+        void shouldKeepSenderIdOnlyWhenConsistent(
+                String routingKey, String senderId, String expected) {
+            assertThat(MessageHandler.senderForErrorMetric(routingKey, senderId))
+                    .isEqualTo(expected);
         }
     }
 

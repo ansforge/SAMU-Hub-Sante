@@ -84,6 +84,21 @@ class MessageUtilsTest {
     @DisplayName("checkSenderConsistency")
     class CheckSenderConsistency {
 
+        @ParameterizedTest(name = "routing key {0}, senderID {1} -> {2}")
+        @CsvSource({
+            "fr.health.samuA, fr.health.samuA, true",
+            "fr.health.samuA, fr.health.samuB, false",
+            "fr.fire.sga,     fr.fire.sdisC,   true",
+            "fr.fire.sga,     fr.health.samuA, false",
+            "fr.health.samuA, ,                false",
+            "fr.fire.sga,     ,                false"
+        })
+        @DisplayName("should tell whether a senderID is consistent with the routing key")
+        void shouldTellWhetherSenderIsConsistent(
+                String routingKey, String senderId, boolean expected) {
+            assertThat(MessageUtils.isSenderConsistent(routingKey, senderId)).isEqualTo(expected);
+        }
+
         @Test
         @DisplayName("should pass when the routing key matches the senderID")
         void shouldPassWhenConsistent() {

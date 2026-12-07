@@ -232,7 +232,7 @@ public class Dispatcher {
                 logMessageSent(routingDTO, edxlMessage);
             }
             if (!hasMessageBeenConverted(message)) {
-                messageHandler.publishMetrics(edxlMessage, message);
+                messageHandler.publishMetrics(edxlMessage);
             }
         } catch (AbstractHubException e) {
             messageHandler.handleError(e, message);

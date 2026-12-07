@@ -63,22 +63,30 @@ public class MessageUtils {
                 .setHeader(ORIGINAL_ROUTING_KEY, getSenderFromRoutingKey(message));
     }
 
+    /**
+     * Health senders must publish under their own identity: the routing key is expected to be
+     * strictly equal to the senderID. Hubex partners publish through a shared technical routing key
+     * that will not always match the functional senderId, so we only require both to share the same
+     * domain prefix (e.g. "fr.fire").
+     */
+    public static boolean isSenderConsistent(String routingKey, String senderId) {
+        if (senderId == null) {
+            return false;
+        }
+        if (routingKey.startsWith(FR_HEALTH_PREFIX)) {
+            return senderId.equals(routingKey);
+        }
+        return senderId.startsWith(extractDomainPrefix(routingKey));
+    }
+
     public static void checkSenderConsistency(Message message, EdxlMessage edxlMessage) {
         String receivedRoutingKey = getSenderFromRoutingKey(message);
         String senderId = edxlMessage.getSenderID();
         boolean isHealthSender = receivedRoutingKey.startsWith(FR_HEALTH_PREFIX);
-
-        // Health senders must publish under their own identity: the routing key is expected to be
-        // strictly equal to the senderID. Hubex partners publish through a shared technical
-        // routing key that will not always match the functional senderId, so we only require both
-        // to
-        // share the same domain prefix (e.g. "fr.fire").
         String expected =
                 isHealthSender ? receivedRoutingKey : extractDomainPrefix(receivedRoutingKey);
-        boolean isConsistent =
-                isHealthSender ? senderId.equals(expected) : senderId.startsWith(expected);
 
-        if (!isConsistent) {
+        if (!isSenderConsistent(receivedRoutingKey, senderId)) {
             String recipientId = getRecipientID(edxlMessage);
             String messageType =
                     EdxlUtils.getUseCaseFromMessage(edxlMessage.getFirstContentMessage());

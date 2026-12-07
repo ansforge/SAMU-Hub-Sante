@@ -16,6 +16,7 @@
 package com.hubsante.hub.service;
 
 import static com.hubsante.hub.config.AmqpConfiguration.DISTRIBUTION_EXCHANGE;
+import static com.hubsante.hub.config.AmqpConfiguration.DLQ_EXPIRED_REASON;
 import static com.hubsante.hub.config.AmqpConfiguration.ORIGINAL_ROUTING_KEY;
 import static com.hubsante.hub.config.Constants.*;
 import static com.hubsante.hub.service.ConversionStubs.echoConversionService;
@@ -481,6 +482,187 @@ class DispatcherMetricsTest {
         returnsCallback().returnedMessage(returned(message));
 
         assertArs(registry.get(DISPATCH_ERROR).counter(), SAMU_A_ARS, UNKNOWN_ARS);
+    }
+
+    @Test
+    @DisplayName(
+            "should label a dispatched message from a hubex partner with its EDXL sender, not the technical routing key")
+    public void shouldLabelDispatchedMessageWithEdxlSender() throws IOException {
+        dispatcher.dispatch(fromFire("EDXL-DE"));
+
+        Counter counter = registry.get(DISPATCHED_MESSAGE).counter();
+        assertEquals(SDIS_C_ROUTING_KEY, counter.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should derive the editor and ARS of a hubex partner's message from its EDXL sender")
+    public void shouldDeriveEditorAndArsFromEdxlSender() throws IOException {
+        doReturn("sdis-editor").when(clientPropertiesRegistry).getClientEditor(SDIS_C_ROUTING_KEY);
+        doReturn("SDIS-ARS").when(clientPropertiesRegistry).getClientArs(SDIS_C_ROUTING_KEY);
+
+        dispatcher.dispatch(fromFire("EDXL-DE"));
+
+        Counter counter = registry.get(DISPATCHED_MESSAGE).counter();
+        assertEquals("sdis-editor", counter.getId().getTag(EDITOR_TAG));
+        assertEquals("SDIS-ARS", counter.getId().getTag(SENDER_ARS_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label an acknowledgement from a hubex partner with its EDXL sender, not the technical routing key")
+    public void shouldLabelReferenceWithEdxlSender() throws IOException {
+        dispatcher.dispatch(fromFire("rc-ref"));
+
+        Counter counter = registry.get(DISPATCHED_REFERENCE).counter();
+        assertEquals(SDIS_C_ROUTING_KEY, counter.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label a rejected message from a hubex partner with its EDXL sender, not the technical routing key")
+    public void shouldLabelRejectedMessageWithEdxlSender() throws IOException {
+        dispatcher.dispatch(fromFire("EDXL-DE"));
+        String useCase = registry.get(DISPATCHED_MESSAGE).counter().getId().getTag(USE_CASE_TAG);
+        doReturn(List.of(useCase))
+                .when(clientPropertiesRegistry)
+                .getClientInhibitedUseCases(SAMU_V3_ROUTING_KEY);
+
+        assertThrows(
+                AmqpRejectAndDontRequeueException.class,
+                () -> dispatcher.dispatch(fromFire("EDXL-DE")));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(SDIS_C_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label a sender inconsistency with the routing key, the authenticated identity")
+    public void shouldLabelSenderInconsistencyWithRoutingKey() throws IOException {
+        Message message = createMessage("EDXL-DE", JSON);
+        message.getMessageProperties().setReceivedRoutingKey(INCONSISTENT_ROUTING_KEY);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(
+                ErrorCode.SENDER_INCONSISTENCY.getStatusString(), error.getId().getTag(REASON_TAG));
+        assertEquals(INCONSISTENT_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName("should label an unreadable envelope with the routing key as sender")
+    public void shouldLabelUnreadableEnvelopeWithRoutingKey() throws IOException {
+        Message message =
+                createInvalidMessage("EDXL-DE/missing-EDXL-required-field.json", FIRE_ROUTING_KEY);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(FIRE_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label a returned message from a hubex partner with its EDXL sender, not the technical routing key")
+    public void shouldLabelReturnedMessageWithEdxlSender() throws IOException {
+        Message message = fromFire("EDXL-DE");
+        message.getMessageProperties().setHeader(ORIGINAL_ROUTING_KEY, FIRE_ROUTING_KEY);
+
+        returnsCallback().returnedMessage(returned(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(SDIS_C_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName("should label an unreadable returned message with the routing key as sender")
+    public void shouldLabelUnreadableReturnedMessageWithRoutingKey() {
+        Message message = amqpMessage("not an EDXL");
+        message.getMessageProperties().setHeader(ORIGINAL_ROUTING_KEY, FIRE_ROUTING_KEY);
+
+        returnsCallback().returnedMessage(returned(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(FIRE_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label an invalid content from a hubex partner with its EDXL sender, read from the envelope")
+    public void shouldLabelInvalidContentWithConsistentEdxlSender() throws IOException {
+        Message message = amqpMessage(invalidContentSentBy(SDIS_C_ROUTING_KEY));
+        message.getMessageProperties().setReceivedRoutingKey(FIRE_ROUTING_KEY);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(ErrorCode.INVALID_MESSAGE.getStatusString(), error.getId().getTag(REASON_TAG));
+        assertEquals(SDIS_C_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label an invalid content with the routing key when its EDXL sender is not the health client's own")
+    public void shouldLabelInvalidContentWithRoutingKeyWhenEdxlSenderInconsistent()
+            throws IOException {
+        Message message =
+                createInvalidMessage(
+                        "EDXL-DE/invalid-content-valid-envelope.json", SAMU_B_ROUTING_KEY);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(ErrorCode.INVALID_MESSAGE.getStatusString(), error.getId().getTag(REASON_TAG));
+        assertEquals(SAMU_B_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label a sender inconsistency from a hubex partner with its technical routing key")
+    public void shouldLabelHubexSenderInconsistencyWithRoutingKey() throws IOException {
+        Message message = createMessage("EDXL-DE", JSON);
+        message.getMessageProperties().setReceivedRoutingKey(FIRE_ROUTING_KEY);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(
+                ErrorCode.SENDER_INCONSISTENCY.getStatusString(), error.getId().getTag(REASON_TAG));
+        assertEquals(FIRE_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label a dead-lettered message from a hubex partner with its EDXL sender, not the technical routing key")
+    public void shouldLabelDeadLetteredMessageWithEdxlSender() throws IOException {
+        Message message = applyRabbitmqDLQHeaders(fromFire("EDXL-DE"), DLQ_EXPIRED_REASON);
+
+        assertThrows(
+                AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatchDLQ(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(
+                ErrorCode.DEAD_LETTER_QUEUED.getStatusString(), error.getId().getTag(REASON_TAG));
+        assertEquals(SDIS_C_ROUTING_KEY, error.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    /** The sample with a valid envelope and an invalid content, sent by another client. */
+    private static String invalidContentSentBy(String sender) throws IOException {
+        String body = getInvalidMessage("EDXL-DE/invalid-content-valid-envelope.json");
+        assertTrue(body.contains(SAMU_A_ROUTING_KEY));
+        return body.replace(SAMU_A_ROUTING_KEY, sender);
+    }
+
+    /**
+     * A sample sent by sdisC to samuV3 and received, as through the hubex shovel, with the shared
+     * technical routing key.
+     */
+    private static Message fromFire(String sample) throws IOException {
+        Message message = createMessage(sample, JSON, SDIS_C_ROUTING_KEY, SAMU_V3_ROUTING_KEY);
+        message.getMessageProperties().setReceivedRoutingKey(FIRE_ROUTING_KEY);
+        return message;
     }
 
     private static void assertArs(Counter counter, String senderArs, String recipientArs) {
