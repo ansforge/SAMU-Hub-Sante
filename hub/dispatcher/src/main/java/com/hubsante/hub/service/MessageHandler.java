@@ -473,7 +473,7 @@ public class MessageHandler {
      * unknown}.
      */
     protected void publishErrorMetric(String error, String routingKey) {
-        String sender = metricSender(routingKey);
+        String sender = senderForErrorMetric(routingKey, MDC.get(LogConstants.SENDER_ID.getKey()));
         ClientPropertiesRegistry clients = hubConfig.getClientPropertiesRegistry();
         String editor = clients.getClientEditor(sender);
         String recipient = fromLogContext(LogConstants.RECIPIENT_ID);
@@ -503,8 +503,7 @@ public class MessageHandler {
      * the authenticated client: an error raised before or by the sender consistency check must not
      * be counted on a sender the client only claimed to be.
      */
-    private static String metricSender(String routingKey) {
-        String senderId = MDC.get(LogConstants.SENDER_ID.getKey());
+    static String senderForErrorMetric(String routingKey, String senderId) {
         return isSenderConsistent(routingKey, senderId) ? senderId : routingKey;
     }
 
