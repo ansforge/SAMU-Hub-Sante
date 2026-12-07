@@ -503,10 +503,12 @@ public class MessageHandler {
     /**
      * Counts a dispatched message: acknowledgements (see {@link #isAckMessage}) go to {@code
      * dispatch.reference} with their refused flag, every other message to {@code
-     * dispatch.message}.
+     * dispatch.message}. The sender is the EDXL senderID: it equals the routing key for health
+     * clients (checked beforehand), and identifies the functional sender behind the shared
+     * technical routing key of hubex partners.
      */
-    protected void publishMetrics(EdxlMessage edxlMessage, Message amqpMessage) {
-        String sender = getSenderFromRoutingKey(amqpMessage);
+    protected void publishMetrics(EdxlMessage edxlMessage) {
+        String sender = edxlMessage.getSenderID();
         ClientPropertiesRegistry clients = hubConfig.getClientPropertiesRegistry();
         String editor = clients.getClientEditor(sender);
         String recipient = getRecipientID(edxlMessage);

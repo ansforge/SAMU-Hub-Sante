@@ -483,6 +483,50 @@ class DispatcherMetricsTest {
         assertArs(registry.get(DISPATCH_ERROR).counter(), SAMU_A_ARS, UNKNOWN_ARS);
     }
 
+    @Test
+    @DisplayName(
+            "should label a dispatched message from a hubex partner with its EDXL sender, not the technical routing key")
+    public void shouldLabelDispatchedMessageWithEdxlSender() throws IOException {
+        dispatcher.dispatch(fromFire("EDXL-DE"));
+
+        Counter counter = registry.get(DISPATCHED_MESSAGE).counter();
+        assertEquals(SDIS_C_ROUTING_KEY, counter.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should derive the editor and ARS of a hubex partner's message from its EDXL sender")
+    public void shouldDeriveEditorAndArsFromEdxlSender() throws IOException {
+        doReturn("sdis-editor").when(clientPropertiesRegistry).getClientEditor(SDIS_C_ROUTING_KEY);
+        doReturn("SDIS-ARS").when(clientPropertiesRegistry).getClientArs(SDIS_C_ROUTING_KEY);
+
+        dispatcher.dispatch(fromFire("EDXL-DE"));
+
+        Counter counter = registry.get(DISPATCHED_MESSAGE).counter();
+        assertEquals("sdis-editor", counter.getId().getTag(EDITOR_TAG));
+        assertEquals("SDIS-ARS", counter.getId().getTag(SENDER_ARS_TAG));
+    }
+
+    @Test
+    @DisplayName(
+            "should label an acknowledgement from a hubex partner with its EDXL sender, not the technical routing key")
+    public void shouldLabelReferenceWithEdxlSender() throws IOException {
+        dispatcher.dispatch(fromFire("rc-ref"));
+
+        Counter counter = registry.get(DISPATCHED_REFERENCE).counter();
+        assertEquals(SDIS_C_ROUTING_KEY, counter.getId().getTag(CLIENT_ID_TAG));
+    }
+
+    /**
+     * A sample sent by sdisC to samuV3 and received, as through the hubex shovel, with the shared
+     * technical routing key.
+     */
+    private static Message fromFire(String sample) throws IOException {
+        Message message = createMessage(sample, JSON, SDIS_C_ROUTING_KEY, SAMU_V3_ROUTING_KEY);
+        message.getMessageProperties().setReceivedRoutingKey(FIRE_ROUTING_KEY);
+        return message;
+    }
+
     private static void assertArs(Counter counter, String senderArs, String recipientArs) {
         assertEquals(senderArs, counter.getId().getTag(SENDER_ARS_TAG));
         assertEquals(recipientArs, counter.getId().getTag(RECIPIENT_ARS_TAG));
