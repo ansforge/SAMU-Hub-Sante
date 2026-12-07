@@ -468,10 +468,12 @@ public class MessageHandler {
     }
 
     /**
-     * Recipient and use case come from the message log context, bound when the message (or only its
-     * envelope) was read, and fall back to {@code unknown}.
+     * Sender, recipient and use case come from the message log context, bound when the message (or
+     * only its envelope) was read. The sender falls back to the routing key, the others to {@code
+     * unknown}.
      */
-    protected void publishErrorMetric(String error, String sender) {
+    protected void publishErrorMetric(String error, String routingKey) {
+        String sender = metricSender(routingKey);
         ClientPropertiesRegistry clients = hubConfig.getClientPropertiesRegistry();
         String editor = clients.getClientEditor(sender);
         String recipient = fromLogContext(LogConstants.RECIPIENT_ID);
@@ -494,6 +496,16 @@ public class MessageHandler {
                         EDITOR_TAG,
                         editor)
                 .increment();
+    }
+
+    /**
+     * The EDXL senderID is used only when consistent with the routing key, which RabbitMQ binds to
+     * the authenticated client: an error raised before or by the sender consistency check must not
+     * be counted on a sender the client only claimed to be.
+     */
+    private static String metricSender(String routingKey) {
+        String senderId = MDC.get(LogConstants.SENDER_ID.getKey());
+        return isSenderConsistent(routingKey, senderId) ? senderId : routingKey;
     }
 
     private static String fromLogContext(LogConstants key) {
