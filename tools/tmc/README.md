@@ -144,6 +144,29 @@ Lancer une circulation ou un sous-ensemble (clés, séparées par des virgules) 
 
 Le rapport est écrit dans `build/reports/gatling/tmcsimulation-<timestamp>/`.
 
+#### Mode de charge
+
+Par défaut, chaque flux est injecté à débit constant (`rate` du profil) pendant `SCENARIO_DURATION`. Le mode incrémental part du `rate` du profil et le multiplie par `factor` toutes les `step` secondes, par paliers, jusqu'à la fin de `SCENARIO_DURATION` (le dernier palier est raccourci au reste de la durée) :
+
+```bash
+./gradlew runGatlingSimulations -PloadMode=incremental
+./gradlew runGatlingSimulations -PloadMode=incremental -PloadStep=60 -PloadFactor=1.05
+```
+
+| Argument | Description |
+|---|---|
+| `-PloadMode` | `constant` (défaut) ou `incremental`, casse ignorée |
+| `-PloadStep` | Durée d'un palier en secondes, entier > 0 (défaut : `120`). Ignoré en mode constant |
+| `-PloadFactor` | Multiplicateur appliqué à chaque palier, nombre > 1 (défaut : `1.01`). Ignoré en mode constant |
+
+Exemple : `rate: 10`, `SCENARIO_DURATION=300`, `-PloadStep=120 -PloadFactor=2` donne 10 users/s pendant 120 s, 20 pendant 120 s, puis 40 pendant 60 s. Le même mode s'applique à tous les flux sélectionnés. Un `step` supérieur ou égal à `SCENARIO_DURATION` donne un seul palier.
+
+Le run s'arrête avant l'injection si le mode est inconnu ou si, en mode incrémental, `step` ou `factor` est invalide. L'assertion « aucune requête KO » est conservée : le palier où apparaissent les premiers KO se lit dans le rapport.
+
+Ces arguments sont transmis à la JVM Gatling comme propriétés système `tmc.load.mode`, `tmc.load.step` et `tmc.load.factor`. Avec l'image Docker, qui n'utilise pas Gradle, les passer via `JAVA_TOOL_OPTIONS`, par exemple `JAVA_TOOL_OPTIONS="-Dtmc.load.mode=incremental -Dtmc.load.factor=1.05"`.
+
+> ⚠️ Le transitoire des séquences (voir [Profil de charge](#profil-de-charge)) se répète à chaque palier : choisir `step` très supérieur à (k − 1) × `SCENARIO_PAUSE_SECONDS`.
+
 ### Tests unitaires
 
 Le code des simulations est testé dans le source set dédié `src/gatlingTest/` (le source set `gatling` dépend déjà de `test`, ce qui interdit l'inverse) :
@@ -161,8 +184,6 @@ Le code des simulations est testé dans le source set dédié `src/gatlingTest/`
 Sur Confluence sont disponibles [l'expression de besoin](https://ans-esante.atlassian.net/wiki/spaces/HUB/pages/1256292572/Expression+de+besoin) et la [stratégie technique](https://ans-esante.atlassian.net/wiki/spaces/HUB/pages/1257865233/Strat+gie+Technique) retenue pour l'implémentation des tests de montée en charge sur le Hub Santé.
 
 Le document de stratégie technique contient notamment un ADR sur le choix de Gatling par rapport aux autres offres disponibles sur le marché.
-
-Les décisions propres au TMC sont consignées dans [`doc/adr/`](doc/adr/) : [profil de charge](doc/adr/0001-profil-de-charge-yaml.md) et [injection par séquences](doc/adr/0002-injection-par-sequences.md).
 
 Note : la version de Gatling utilisée ici est la `3.13.5`. Il s'agit de la version requise par le plugin [gatling-amqp](https://github.com/galax-io/gatling-amqp-plugin) en version `1.2.10`.
 
