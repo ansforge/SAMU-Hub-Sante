@@ -21,13 +21,13 @@ public final class Constants {
 
     public final static String NEXSIS_CLIENT_ID = "fr.fire.nexsis.sdisZ";
 
-    public final static String CAP_CLIENT_ID = "fr.health.si-cap";
+    public final static String CAP_CLIENT_ID = "fr.health.test.si-cap";
 
-    public final static String PORTAIL_CLIENT_ID = "fr.health.si-samu";
+    public final static String PORTAIL_CLIENT_ID = "fr.health.test.si-samu";
 
-    public final static String CNR114_CLIENT_ID = "fr.health.cnr114";
+    public final static String CNR114_CLIENT_ID = "fr.health.test.cnr114";
 
-    public final static String SAS_CLIENT_ID = "fr.health.ptfsas";
+    public final static String SAS_CLIENT_ID = "fr.health.test.ptfsas";
 
     public final static Integer DEFAULT_PAUSE_DURATION = 5;
 }
