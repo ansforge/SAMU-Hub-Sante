@@ -97,49 +97,23 @@ public final class SimulationUtils {
         return buildEdxlMessageString(useCaseString, pair, DistributionKind.REPORT, DistributionStatus.ACTUAL);
     }
 
-    public static Iterator<Map<String, Object>> generateMessageFeeder(String useCaseString, Supplier<ClientPair> pairs) {
-        return Stream.generate((Supplier<Map<String, Object>>) () ->
-        {
-            try {
-                ClientPair pair = pairs.get();
-                return feederEntry(pair, Map.of(GATLING_EL_MESSAGE_KEY, buildEdxlMessageString(useCaseString, pair)));
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        }).iterator();
+    public static String messageKey(int index) {
+        return GATLING_EL_MESSAGE_KEY + index;
     }
 
-    /** Feeder for the 15-18 flow: generates an RS-RI and RS-SR sharing the same unique caseId per virtual user. */
-    public static Iterator<Map<String, Object>> generateRsFlowFeeder(
-            String rsRiContent, String rsSrContent, Supplier<ClientPair> pairs) {
+    public static Iterator<Map<String, Object>> generateFlowFeeder(List<String> useCaseStrings, Supplier<ClientPair> pairs) {
         return Stream.generate(() -> {
             try {
                 ClientPair pair = pairs.get();
                 String caseId = pair.senderId() + "_" + UUID.randomUUID();
-                String rsRiMessage = buildEdxlMessageString(
-                        jsonMapper.writeValueAsString(replaceCaseId(rsRiContent, caseId)), pair);
-                String rsSrMessage = buildEdxlMessageString(
-                        jsonMapper.writeValueAsString(replaceCaseId(rsSrContent, caseId)), pair);
-                return feederEntry(pair, Map.of("rsRiMessage", rsRiMessage, "rsSrMessage", rsSrMessage));
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        }).iterator();
-    }
-
-    /** Feeder for the 18-15 flow: generates two RC-RI messages sharing the same unique caseId per virtual user.
-     * The first triggers the new-case path; the second (sent after a pause) triggers the known-case diff path. */
-    public static Iterator<Map<String, Object>> generateRcRiFlowFeeder(
-            String rcRiContent, Supplier<ClientPair> pairs) {
-        return Stream.generate(() -> {
-            try {
-                ClientPair pair = pairs.get();
-                String caseId = pair.senderId() + "_" + UUID.randomUUID();
-                String newCaseMessage = buildEdxlMessageString(
-                        jsonMapper.writeValueAsString(replaceCaseId(rcRiContent, caseId)), pair);
-                String updateMessage = buildEdxlMessageString(
-                        jsonMapper.writeValueAsString(replaceCaseId(rcRiContent, caseId)), pair);
-                return feederEntry(pair, Map.of("rcRiNewMessage", newCaseMessage, "rcRiUpdateMessage", updateMessage));
+                Map<String, Object> messages = new HashMap<>();
+                for (int i = 0; i < useCaseStrings.size(); i++) {
+                    String useCase = useCaseStrings.size() == 1
+                            ? useCaseStrings.get(i)
+                            : jsonMapper.writeValueAsString(replaceCaseId(useCaseStrings.get(i), caseId));
+                    messages.put(messageKey(i), buildEdxlMessageString(useCase, pair));
+                }
+                return feederEntry(pair, messages);
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }

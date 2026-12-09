@@ -17,9 +17,9 @@ public final class ClientPropertiesRegistry {
 
     private static final PerimeterVersion SAMU_V1 = new PerimeterVersion("15-15", "1.5");
     private static final PerimeterVersion SAMU_V3 = new PerimeterVersion("15-15", "2.1");
-    private static final PerimeterVersion GPS_V3 = new PerimeterVersion("15-gps", "1.3");
     private static final PerimeterVersion SMUR_V3 = new PerimeterVersion("15-smur", "1.7");
     private static final PerimeterVersion NEXSIS_V3 = new PerimeterVersion("15-nexsis", "1.9");
+    private static final PerimeterVersion SAS_V1 = new PerimeterVersion("15-sas", "1.0");
 
     private static final ObjectMapper yamlMapper = JsonMapper.builder(new YAMLFactory())
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -70,24 +70,33 @@ public final class ClientPropertiesRegistry {
     }
 
     public ClientPool getClientsByPerimeterVersion(PerimeterVersion required, PerimeterVersion... excluded) {
+        return getClientsByPerimeterVersions(List.of(required), List.of(excluded));
+    }
+
+    public ClientPool getClientsByPerimeterVersions(List<PerimeterVersion> required, List<PerimeterVersion> excluded) {
         List<String> clientIds = clients.stream()
                 .filter(client -> client.clientId().startsWith(HEALTH_TEST_PREFIX))
-                .filter(client -> supports(client, required))
-                .filter(client -> Arrays.stream(excluded).noneMatch(perimeterVersion -> supports(client, perimeterVersion)))
+                .filter(client -> required.stream().allMatch(perimeterVersion -> supports(client, perimeterVersion)))
+                .filter(client -> excluded.stream().noneMatch(perimeterVersion -> supports(client, perimeterVersion)))
                 .map(ClientProperties::clientId)
                 .toList();
 
-        StringBuilder description = new StringBuilder(HEALTH_TEST_PREFIX + "* with " + describe(required));
-        Arrays.stream(excluded).forEach(perimeterVersion -> description.append(" without ").append(describe(perimeterVersion)));
+        StringBuilder description = new StringBuilder(HEALTH_TEST_PREFIX + "*");
+        required.forEach(perimeterVersion -> description.append(" with ").append(describe(perimeterVersion)));
+        excluded.forEach(perimeterVersion -> description.append(" without ").append(describe(perimeterVersion)));
         return new ClientPool(description.toString(), clientIds);
     }
 
-    public ClientPool getGpsClients() {
-        return getClientsByPerimeterVersion(GPS_V3);
+    public ClientPool getSmurClients() {
+        return getClientsByPerimeterVersion(SMUR_V3, SAMU_V1, SAMU_V3);
     }
 
-    public ClientPool getSmurClients() {
-        return getClientsByPerimeterVersion(SMUR_V3);
+    public ClientPool getSamuSmurClients() {
+        return getClientsByPerimeterVersions(List.of(SAMU_V3, SMUR_V3), List.of());
+    }
+
+    public ClientPool getSamuSasClients() {
+        return getClientsByPerimeterVersions(List.of(SAMU_V3, SAS_V1), List.of());
     }
 
     public ClientPool getSamuV1Clients() {

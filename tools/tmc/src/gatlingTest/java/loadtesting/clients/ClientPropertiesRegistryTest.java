@@ -178,7 +178,7 @@ class ClientPropertiesRegistryTest {
 
     @Test
     void healthTestClientsIsEmptyWhenNoClientMatches() throws Exception {
-        assertThat(pools().getClientsByPerimeterVersion(new PerimeterVersion("15-sas", "1.0")).clientIds()).isEmpty();
+        assertThat(pools().getClientsByPerimeterVersion(new PerimeterVersion("15-unknown", "1.0")).clientIds()).isEmpty();
     }
 
     @Test
@@ -198,13 +198,33 @@ class ClientPropertiesRegistryTest {
     }
 
     @Test
-    void getGpsClients() throws Exception {
-        assertThat(pools().getGpsClients().clientIds()).containsExactly("fr.health.test.samu1-v3");
+    void getSmurClientsKeepsSmurClientsWithoutSamuPerimeter() throws Exception {
+        assertThat(pools().getSmurClients().clientIds()).containsExactly("fr.health.test.smur1");
     }
 
     @Test
-    void getSmurClients() throws Exception {
-        assertThat(pools().getSmurClients().clientIds()).containsExactly("fr.health.test.samu1-v3");
+    void getSamuSmurClientsKeepsSamuClientsAlsoOnTheSmurPerimeter() throws Exception {
+        assertThat(pools().getSamuSmurClients().clientIds()).containsExactly("fr.health.test.samu1-v3");
+    }
+
+    @Test
+    void getSamuSasClientsKeepsSamuClientsAlsoOnTheSasPerimeter() throws Exception {
+        assertThat(pools().getSamuSasClients().clientIds()).containsExactly("fr.health.test.samu1-v3");
+    }
+
+    @Test
+    void getClientsByPerimeterVersionsRequiresEveryPerimeterVersion() throws Exception {
+        assertThat(pools().getClientsByPerimeterVersions(
+                List.of(new PerimeterVersion("15-15", "2.1"), new PerimeterVersion("15-nexsis", "1.9")), List.of()).clientIds())
+                .containsExactly("fr.health.test.samu-multi");
+    }
+
+    @Test
+    void poolDescriptionNamesEveryRequiredPerimeterVersion() throws Exception {
+        assertThat(pools().getClientsByPerimeterVersions(
+                List.of(new PerimeterVersion("15-15", "2.1"), new PerimeterVersion("15-smur", "1.7")),
+                List.of(new PerimeterVersion("15-nexsis", "1.9"))).description())
+                .isEqualTo("fr.health.test.* with 15-15_v2.1 with 15-smur_v1.7 without 15-nexsis_v1.9");
     }
 
     @Test
