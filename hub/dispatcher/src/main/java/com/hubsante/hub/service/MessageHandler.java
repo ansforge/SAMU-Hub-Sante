@@ -145,11 +145,16 @@ public class MessageHandler {
     }
 
     protected void logErrorMessage(Error error, String senderId) {
+        // the cause may be null: Map.of would reject it, the structured logger skips it
+        Map<LogConstants, String> metadata = new EnumMap<>(LogConstants.class);
+        metadata.put(LogConstants.ERROR_CODE, error.getErrorCode().getStatusString());
+        metadata.put(LogConstants.ERROR_CAUSE, error.getErrorCause());
+        // dashboards parse this text: the cause also goes to the errorCause field, the text stays
         structuredLog.error(
                 String.format(
                         "Error occurred with message published by %s \nError %s \nErrorCause %s",
                         senderId, error.getErrorCode(), error.getErrorCause()),
-                Map.of(LogConstants.ERROR_CODE, error.getErrorCode().getStatusString()));
+                metadata);
         structuredLog.debug(String.format("ErrorSourceMessage was %s", error.getSourceMessage()));
     }
 
