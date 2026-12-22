@@ -85,19 +85,28 @@ public class ObservabilityService {
         String useCase = EdxlUtils.getUseCaseFromMessage(contentMessage);
         String caseId = EdxlUtils.getCaseIdFromMessage(contentMessage);
 
-        MessageLogContext.put(LogConstants.MESSAGE_TYPE, useCase);
+        bindUseCase(useCase);
         boolean shouldAddCaseId = caseId != null && !caseId.equals(UNKNOWN_CASE_ID);
         if (shouldAddCaseId) {
             MessageLogContext.put(LogConstants.CASE_ID, caseId);
         }
 
         Span span = tracer.currentSpan();
-        if (span == null) {
-            return;
-        }
-        span.tag(USE_CASE_SPAN_TAG, useCase);
-        if (shouldAddCaseId) {
+        if (span != null && shouldAddCaseId) {
             span.tag(CASE_ID_SPAN_TAG, caseId);
+        }
+    }
+
+    /**
+     * Binds the use case alone, for a message whose content could not be deserialized. It labels
+     * the logs, the span and the error metric ({@code use_case}).
+     */
+    public void bindUseCase(String useCase) {
+        MessageLogContext.put(LogConstants.MESSAGE_TYPE, useCase);
+
+        Span span = tracer.currentSpan();
+        if (span != null) {
+            span.tag(USE_CASE_SPAN_TAG, useCase);
         }
     }
 }

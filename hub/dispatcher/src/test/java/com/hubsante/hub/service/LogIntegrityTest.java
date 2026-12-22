@@ -15,6 +15,10 @@
  */
 package com.hubsante.hub.service;
 
+import static com.hubsante.hub.testsupport.HubTestConstants.SAMU_A_ROUTING_KEY;
+import static com.hubsante.hub.testsupport.MessageTestUtils.createInvalidMessage;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -26,11 +30,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import com.hubsante.hub.HubApplication;
 import com.hubsante.hub.config.HubConfiguration;
+import com.hubsante.hub.config.LogConstants;
 import com.hubsante.hub.service.routing.FireToHubStrategy;
 import com.hubsante.hub.service.routing.HubSanteInternalStrategy;
 import com.hubsante.hub.service.routing.HubToFireStrategy;
+import com.hubsante.hub.testsupport.LogCapture;
+import com.hubsante.hub.utils.MessageUtils;
 import com.hubsante.model.EdxlHandler;
 import com.hubsante.model.Validator;
+import com.hubsante.model.report.ErrorCode;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.Tracer;
 import jakarta.annotation.PostConstruct;
@@ -41,7 +49,10 @@ import java.nio.file.Paths;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
@@ -231,5 +242,121 @@ public class LogIntegrityTest {
         assertEquals(Level.INFO, receivedLogWithHash.getLevel());
         assertTrue(receivedLogWithHash.getMessage().contains(expectedForwardingLog));
         assertTrue(receivedLogWithHash.getMessage().contains(expectedHashValue));
+    }
+
+    // ─── messages rejected on content validation ──────────────────────────────
+
+    private static final String RECEIVED_LOG_PREFIX = "Received ";
+    private static final String INVALID_CONTENT_DISTRIBUTION_ID_SUFFIX =
+            "_2608323d-507d-4cbf-bf74-52007f8124ea";
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+        // file, sender (routing key), recipient, distributionKind
+        "EDXL-DE/invalid-content-valid-envelope.json, fr.health.samuA, fr.health.samuB, Error",
+        "EDXL-DE/invalid-content-valid-envelope.xml,  fr.health.samuB, fr.health.samuA, Report"
+    })
+    @DisplayName("should log the reception of a message whose content is invalid")
+    void shouldLogReceptionOfInvalidContent(
+            String file, String sender, String recipient, String kind) throws Exception {
+        Message message = createInvalidMessage(file, sender);
+
+        try (LogCapture logs = LogCapture.of(MessageHandler.class)) {
+            assertThatThrownBy(() -> dispatcher.dispatch(message))
+                    .isInstanceOf(AmqpRejectAndDontRequeueException.class);
+
+            assertThat(logs.startingWith(RECEIVED_LOG_PREFIX))
+                    .singleElement()
+                    .satisfies(
+                            event -> {
+                                assertThat(event.getLevel()).isEqualTo(Level.INFO);
+                                assertThat(event.getFormattedMessage())
+                                        .isEqualTo(
+                                                String.format(
+                                                        "Received %s: message with hashed value %s",
+                                                        kind, MessageUtils.hashBody(message)));
+                                assertThat(LogCapture.mdc(event))
+                                        .containsEntry(LogConstants.SENDER_ID.getKey(), sender)
+                                        .containsEntry(
+                                                LogConstants.RECIPIENT_ID.getKey(), recipient)
+                                        .containsEntry(
+                                                LogConstants.DISTRIBUTION_ID.getKey(),
+                                                sender + INVALID_CONTENT_DISTRIBUTION_ID_SUFFIX)
+                                        .containsEntry(
+                                                LogConstants.MESSAGE_TYPE.getKey(), "reference");
+                            });
+        }
+    }
+
+    @Test
+    @DisplayName("should attach the violations to the error log of an invalid content")
+    void shouldLogViolationsOfInvalidContent() throws Exception {
+        Message message =
+                createInvalidMessage(
+                        "EDXL-DE/invalid-content-valid-envelope.json", SAMU_A_ROUTING_KEY);
+
+        try (LogCapture logs = LogCapture.of(MessageHandler.class)) {
+            assertThatThrownBy(() -> dispatcher.dispatch(message))
+                    .isInstanceOf(AmqpRejectAndDontRequeueException.class);
+
+            assertThat(logs.startingWith("Error occurred with message published by"))
+                    .singleElement()
+                    .satisfies(
+                            event -> {
+                                String errorCause =
+                                        LogCapture.keyValue(
+                                                        event, LogConstants.ERROR_CAUSE.getKey())
+                                                .map(Object::toString)
+                                                .orElseThrow();
+                                assertThat(errorCause).contains("reference.invalid_key");
+                                // dashboards parse this text: the cause stays in it, unchanged
+                                assertThat(event.getFormattedMessage())
+                                        .isEqualTo(
+                                                "Error occurred with message published by "
+                                                        + SAMU_A_ROUTING_KEY
+                                                        + " \nError "
+                                                        + ErrorCode.INVALID_MESSAGE
+                                                        + " \nErrorCause "
+                                                        + errorCause);
+                                assertThat(LogCapture.mdc(event))
+                                        .containsEntry(
+                                                LogConstants.MESSAGE_TYPE.getKey(), "reference");
+                            });
+        }
+    }
+
+    @Test
+    @DisplayName("should log the raw body of an invalid content in DEBUG, as for a valid one")
+    void shouldLogRawBodyOfInvalidContent() throws Exception {
+        Message message =
+                createInvalidMessage(
+                        "EDXL-DE/invalid-content-valid-envelope.json", SAMU_A_ROUTING_KEY);
+        String body = new String(message.getBody(), StandardCharsets.UTF_8);
+
+        try (LogCapture logs = LogCapture.of(MessageHandler.class).atDebug()) {
+            assertThatThrownBy(() -> dispatcher.dispatch(message))
+                    .isInstanceOf(AmqpRejectAndDontRequeueException.class);
+
+            assertThat(logs.events())
+                    .filteredOn(event -> event.getLevel() == Level.DEBUG)
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .contains(body)
+                    .noneMatch(log -> log.startsWith("Received message String was"));
+        }
+    }
+
+    @Test
+    @DisplayName("should not log the reception of a message whose envelope is invalid")
+    void shouldNotLogReceptionOfInvalidEnvelope() throws Exception {
+        Message message =
+                createInvalidMessage(
+                        "EDXL-DE/missing-EDXL-required-field.json", SAMU_A_ROUTING_KEY);
+
+        try (LogCapture logs = LogCapture.of(MessageHandler.class)) {
+            assertThatThrownBy(() -> dispatcher.dispatch(message))
+                    .isInstanceOf(AmqpRejectAndDontRequeueException.class);
+
+            assertThat(logs.startingWith(RECEIVED_LOG_PREFIX)).isEmpty();
+        }
     }
 }

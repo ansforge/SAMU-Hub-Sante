@@ -42,6 +42,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
@@ -198,12 +200,55 @@ class DispatcherMetricsTest {
                 "use_case must have the same format in both metrics");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+        "EDXL-DE/invalid-content-valid-envelope.json, fr.health.samuA, fr.health.samuB",
+        "EDXL-DE/invalid-content-valid-envelope.xml,  fr.health.samuB, fr.health.samuA"
+    })
+    @DisplayName("should label an invalid content with its recipient and its use case")
+    public void shouldLabelInvalidContentWithRecipientAndUseCase(
+            String file, String sender, String recipient) throws IOException {
+        Message message = createInvalidMessage(file, sender);
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        Counter error = registry.get(DISPATCH_ERROR).counter();
+        assertEquals(ErrorCode.INVALID_MESSAGE.getStatusString(), error.getId().getTag(REASON_TAG));
+        assertEquals(recipient, error.getId().getTag(RECIPIENT_ID_TAG));
+        assertEquals("reference", error.getId().getTag(USE_CASE_TAG));
+    }
+
     @Test
-    @DisplayName("should label an invalid content with its recipient and an unknown use case")
-    public void shouldLabelInvalidContentWithRecipientOnly() throws IOException {
-        Message message =
+    @DisplayName(
+            "should label an invalid content with a use case of the library the vhost does not support")
+    public void shouldLabelInvalidContentWithUseCaseUnsupportedOnVhost() throws IOException {
+        // createCase (CISU) is known to every models library but not supported on 15-15
+        Message invalid =
                 createInvalidMessage(
                         "EDXL-DE/invalid-content-valid-envelope.json", SAMU_A_ROUTING_KEY);
+        String body =
+                new String(invalid.getBody(), StandardCharsets.UTF_8)
+                        .replace("\"reference\":", "\"createCase\":");
+        Message message =
+                new Message(body.getBytes(StandardCharsets.UTF_8), invalid.getMessageProperties());
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
+
+        assertEquals(
+                "createCase", registry.get(DISPATCH_ERROR).counter().getId().getTag(USE_CASE_TAG));
+    }
+
+    @Test
+    @DisplayName("should label an invalid content of no known use case as unknown")
+    public void shouldLabelInvalidContentOfUnknownUseCaseUnknown() throws IOException {
+        Message invalid =
+                createInvalidMessage(
+                        "EDXL-DE/invalid-content-valid-envelope.json", SAMU_A_ROUTING_KEY);
+        String body =
+                new String(invalid.getBody(), StandardCharsets.UTF_8)
+                        .replace("\"reference\":", "\"notAUseCase\":");
+        Message message =
+                new Message(body.getBytes(StandardCharsets.UTF_8), invalid.getMessageProperties());
 
         assertThrows(AmqpRejectAndDontRequeueException.class, () -> dispatcher.dispatch(message));
 

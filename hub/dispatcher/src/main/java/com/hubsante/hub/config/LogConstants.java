@@ -26,7 +26,8 @@ public enum LogConstants {
     ROUTING_KEY("routingKey"),
     EDITOR("editor"),
     CASE_ID("caseId"),
-    ERROR_CODE("errorCode");
+    ERROR_CODE("errorCode"),
+    ERROR_CAUSE("errorCause");
 
     private final String key;
 

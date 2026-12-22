@@ -46,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doReturn;
 
+import ch.qos.logback.classic.Level;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.hubsante.hub.config.LogConstants;
 import com.hubsante.hub.exception.NotAllowedContentTypeException;
@@ -53,6 +54,7 @@ import com.hubsante.hub.exception.SchemaNotFoundException;
 import com.hubsante.hub.exception.SchemaValidationException;
 import com.hubsante.hub.exception.UnroutableMessageException;
 import com.hubsante.hub.testsupport.HubTestScaffolding;
+import com.hubsante.hub.testsupport.LogCapture;
 import com.hubsante.model.EdxlHandler;
 import com.hubsante.model.edxl.EdxlMessage;
 import com.hubsante.model.report.ErrorCode;
@@ -493,10 +495,75 @@ class MessageHandlerTest {
                                     USE_CASE_TAG));
         }
 
+        @Test
+        @DisplayName("should attach the error cause to the error log, its text unchanged")
+        void shouldLogErrorCauseAsStructuredField() throws IOException {
+            Message message = received();
+
+            try (LogCapture logs = LogCapture.of(MessageHandler.class)) {
+                assertThatThrownBy(() -> messageHandler.handleError(unroutable(), message))
+                        .isInstanceOf(AmqpRejectAndDontRequeueException.class);
+
+                assertThat(logs.startingWith(ERROR_LOG_PREFIX))
+                        .singleElement()
+                        .satisfies(
+                                event -> {
+                                    assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                                    // dashboards parse this text: it must not change
+                                    assertThat(event.getFormattedMessage())
+                                            .isEqualTo(
+                                                    "Error occurred with message published by "
+                                                            + SAMU_A_ROUTING_KEY
+                                                            + " \nError "
+                                                            + ErrorCode.UNROUTABLE_MESSAGE
+                                                            + " \nErrorCause boom");
+                                    assertThat(
+                                                    LogCapture.keyValue(
+                                                            event,
+                                                            LogConstants.ERROR_CAUSE.getKey()))
+                                            .contains("boom");
+                                    assertThat(
+                                                    LogCapture.keyValue(
+                                                            event,
+                                                            LogConstants.ERROR_CODE.getKey()))
+                                            .contains(
+                                                    ErrorCode.UNROUTABLE_MESSAGE.getStatusString());
+                                });
+            }
+        }
+
+        @Test
+        @DisplayName("should log an error without cause, leaving the cause field out")
+        void shouldLogErrorWithoutCause() throws IOException {
+            Message message = received();
+
+            try (LogCapture logs = LogCapture.of(MessageHandler.class)) {
+                assertThatThrownBy(
+                                () ->
+                                        messageHandler.handleError(
+                                                new UnroutableMessageException(
+                                                        null, "id", SAMU_B_ROUTING_KEY, "error"),
+                                                message))
+                        .isInstanceOf(AmqpRejectAndDontRequeueException.class);
+
+                assertThat(logs.startingWith(ERROR_LOG_PREFIX))
+                        .singleElement()
+                        .satisfies(
+                                event ->
+                                        assertThat(
+                                                        LogCapture.keyValue(
+                                                                event,
+                                                                LogConstants.ERROR_CAUSE.getKey()))
+                                                .isEmpty());
+            }
+        }
+
         private UnroutableMessageException unroutable() {
             return new UnroutableMessageException("boom", "id", SAMU_B_ROUTING_KEY, "error");
         }
     }
+
+    private static final String ERROR_LOG_PREFIX = "Error occurred with message published by";
 
     private static Set<String> tagKeys(Meter.Id id) {
         return id.getTags().stream().map(Tag::getKey).collect(Collectors.toSet());
