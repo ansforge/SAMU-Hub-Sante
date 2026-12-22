@@ -15,6 +15,7 @@
  */
 package com.hubsante.hub.utils;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,5 +46,30 @@ public class EdxlUtilsTest {
         assertEquals(
                 recipientId,
                 edxlMessage.getDescriptor().getExplicitAddress().getExplicitAddressValue());
+    }
+
+    @Test
+    @DisplayName("should list the use cases of the embedded models library")
+    void shouldListKnownUseCases() {
+        // use cases present in every model-library version of the CI matrix
+        assertThat(EdxlUtils.knownUseCases())
+                .contains(
+                        "createCase",
+                        "createCaseHealth",
+                        "createCaseHealthUpdate",
+                        "reference",
+                        "error",
+                        "resourcesInfo",
+                        "resourcesStatus",
+                        "geoPositionsUpdate");
+    }
+
+    @Test
+    @DisplayName("should not count the unknown fallback as a known use case")
+    void shouldNotListUnknownUseCase() {
+        assertThat(EdxlUtils.knownUseCases())
+                .doesNotContain(com.hubsante.hub.config.Constants.UNKNOWN)
+                .doesNotContain("customContent")
+                .allSatisfy(useCase -> assertThat(useCase).isNotBlank());
     }
 }
