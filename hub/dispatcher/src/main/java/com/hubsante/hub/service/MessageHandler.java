@@ -257,7 +257,7 @@ public class MessageHandler {
 
         countProcessing("validate.full");
         EdxlFormat format = resolveFormat(message, inbound);
-        validateFullMessage(format, inbound);
+        validateFullMessage(format, message, inbound);
 
         countProcessing("deserialize");
         EdxlMessage edxlMessage = deserializeMessage(format, inbound);
@@ -279,7 +279,7 @@ public class MessageHandler {
                 UNHANDLED_CONTENT_TYPE_CAUSE, inbound.extractedDistributionId());
     }
 
-    private void validateFullMessage(EdxlFormat format, InboundMessage inbound) {
+    private void validateFullMessage(EdxlFormat format, Message message, InboundMessage inbound) {
         try {
             format.validate(validator, inbound.body(), format.fullSchema);
         } catch (IOException exception) {
@@ -287,12 +287,15 @@ public class MessageHandler {
             throw new SchemaNotFoundException(
                     INTERNAL_ERROR_CAUSE, inbound.extractedDistributionId());
         } catch (ValidationException contentError) {
-            validateEnvelopeOnly(format, inbound, contentError);
+            validateEnvelopeOnly(format, message, inbound, contentError);
         }
     }
 
     private void validateEnvelopeOnly(
-            EdxlFormat format, InboundMessage inbound, ValidationException contentError) {
+            EdxlFormat format,
+            Message message,
+            InboundMessage inbound,
+            ValidationException contentError) {
         countProcessing("validate.envelope");
         EdxlEnvelope deserializedEnvelop;
         try {
@@ -324,10 +327,26 @@ public class MessageHandler {
         }
 
         observabilityService.bind(deserializedEnvelop);
+        observabilityService.bindUseCase(useCaseOfUnvalidatedContent(format, inbound.body()));
+        // same reception logs as a valid message: the dashboards list the rejected one too
+        structuredLog.info(
+                String.format(
+                        "Received %s: message with hashed value %s",
+                        deserializedEnvelop.getDistributionKind().getValue(), hashBody(message)));
+        structuredLog.debug(inbound.body());
         structuredLog.error("Could not validate content of message");
-        structuredLog.debug(String.format("Received message String was %s", inbound.body()));
         throw new SchemaValidationException(
                 contentError.getMessage(), deserializedEnvelop.getDistributionID());
+    }
+
+    private String useCaseOfUnvalidatedContent(EdxlFormat format, String body) {
+        ObjectMapper mapper = format == EdxlFormat.XML ? xmlMapper : jsonMapper;
+        try {
+            return EdxlUtils.useCaseOfUnvalidatedContent(mapper.readTree(body));
+        } catch (JsonProcessingException e) {
+            // the envelope was read from this body: it should not happen
+            return UNKNOWN;
+        }
     }
 
     private EdxlMessage deserializeMessage(EdxlFormat format, InboundMessage inbound) {
