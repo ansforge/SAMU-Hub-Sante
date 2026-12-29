@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from flask import Flask, Response, request
 from collections import OrderedDict
+from prometheus_client import REGISTRY
 from prometheus_flask_exporter import PrometheusMetrics
 
 from utils import remove_error_keys
@@ -17,6 +18,7 @@ from checks.hubex_partners_shovels import HubexPartnersHealthcheck
 from checks.hubex_consumers import HubexConsumersHealthcheck
 from checks.mongo import MongoDBHealthcheck
 from checks.client_path import run_cycle
+from client_path_metrics import ClientPathMetrics
 from client_path_runner import ClientPathRunner
 from config import CLIENT_PATH_SETTINGS
 import argparse
@@ -59,11 +61,12 @@ DEFAULT_FLASK_HOST = "0.0.0.0"
 DEFAULT_FLASK_PORT = 8080
 
 
-def create_client_path_runner(settings):
+def create_client_path_runner(settings, registry=REGISTRY):
     """Start the client path test, one thread per Gunicorn worker."""
     if settings is None:
         return None
-    runner = ClientPathRunner(lambda: run_cycle(settings), settings.period)
+    metrics = ClientPathMetrics(registry)
+    runner = ClientPathRunner(lambda: run_cycle(settings), settings.period, metrics)
     runner.start()
     return runner
 
