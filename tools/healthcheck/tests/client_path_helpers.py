@@ -1,6 +1,7 @@
 """Real TLS servers and throwaway certificates for the client path tests."""
 
 import datetime
+import http.server
 import socket
 import ssl
 import struct
@@ -55,16 +56,24 @@ class Authority:
         path.write_bytes(item.public_bytes(serialization.Encoding.PEM))
         return str(path)
 
-    def issue(self, common_name, start_days=-1, end_days=30):
+    def issue(self, common_name, start_days=-1, end_days=90, crl_url=None):
         """Return the paths of a certificate and of its key."""
         key = ec.generate_private_key(ec.SECP256R1())
-        cert = (
-            self._builder(common_name, key, start_days, end_days)
-            .add_extension(
-                x509.SubjectAlternativeName([x509.DNSName(common_name)]), False
-            )
-            .sign(self.key, hashes.SHA256())
+        builder = self._builder(common_name, key, start_days, end_days).add_extension(
+            x509.SubjectAlternativeName([x509.DNSName(common_name)]), False
         )
+        if crl_url:
+            # Other kinds of names first: only the HTTP address can be used
+            names = [
+                x509.DirectoryName(_name("directory")),
+                *(
+                    x509.UniformResourceIdentifier(url)
+                    for url in ("ldap://directory.test/crl", crl_url)
+                ),
+            ]
+            points = [x509.DistributionPoint(names, None, None, None)]
+            builder = builder.add_extension(x509.CRLDistributionPoints(points), False)
+        cert = builder.sign(self.key, hashes.SHA256())
         stem = f"{self.name}-{cert.serial_number}"
         key_path = self.directory / f"{stem}.key"
         key_path.write_bytes(
@@ -78,6 +87,9 @@ class Authority:
 
     def revoke(self, cert_path):
         """Return the path of a CRL that contains the certificate."""
+        return self._write("revoked.crl", self.crl(cert_path))
+
+    def crl(self, cert_path, end_days=1):
         cert = x509.load_pem_x509_certificate(Path(cert_path).read_bytes())
         revoked = (
             x509.RevokedCertificateBuilder()
@@ -85,15 +97,14 @@ class Authority:
             .revocation_date(_now())
             .build()
         )
-        crl = (
+        return (
             x509.CertificateRevocationListBuilder()
             .issuer_name(_name(self.name))
-            .last_update(_now() - datetime.timedelta(days=1))
-            .next_update(_now() + datetime.timedelta(days=1))
+            .last_update(_now() - datetime.timedelta(days=10))
+            .next_update(_now() + datetime.timedelta(days=end_days))
             .add_revoked_certificate(revoked)
             .sign(self.key, hashes.SHA256())
         )
-        return self._write("revoked.crl", crl)
 
 
 class TlsServer:
@@ -174,6 +185,66 @@ class TlsServer:
             if tls.recv(8):
                 self._stop.wait(self.delay)
                 tls.sendall(self.answer)
+
+
+class CrlServer:
+    """Serve a CRL over HTTP, or fail to do so."""
+
+    def __init__(
+        self, body=b"", status=200, delay=0, drip=None, location=None, endless=False
+    ):
+        stop = self._stop = threading.Event()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                stop.wait(delay)
+                self.send_response(status)
+                if location:
+                    self.send_header("Location", location)
+                if not endless:
+                    self.send_header("Content-Length", str(len(body)))
+                if drip == "headers":
+                    self.flush_headers()
+                    self.write_slowly(b"X-Slow: " + b"x" * 1000)
+                self.end_headers()
+                if drip == "body":
+                    self.write_slowly(body)
+                elif endless:
+                    while not stop.is_set():
+                        self.wfile.write(bytes(100_000))
+                else:
+                    self.wfile.write(body)
+
+            def write_slowly(self, data):
+                # Each byte arrives in time, but never the whole answer
+                for byte in data:
+                    if stop.wait(0.05):
+                        raise ConnectionError
+                    self.wfile.write(bytes([byte]))
+
+            def log_message(self, *_):
+                pass
+
+            def handle(self):
+                try:
+                    super().handle()
+                except OSError:
+                    pass  # the client left
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self._server.server_port}/test.crl"
+
+    def __enter__(self):
+        threading.Thread(
+            target=self._server.serve_forever, args=(0.01,), daemon=True
+        ).start()
+        return self
+
+    def __exit__(self, *_):
+        self._stop.set()
+        self._server.shutdown()
+        self._server.server_close()
 
 
 def closed_port():

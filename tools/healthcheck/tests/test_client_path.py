@@ -2,10 +2,12 @@ import logging
 import socket
 import ssl
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 import pika
+from cryptography.hazmat.primitives import serialization
 from parameterized import parameterized
 
 from checks.client_path import (
@@ -14,9 +16,17 @@ from checks.client_path import (
     CycleResult,
     run_cycle,
 )
-from tests.client_path_helpers import SERVER_NAME, Authority, TlsServer, closed_port
+from tests.client_path_helpers import (
+    SERVER_NAME,
+    Authority,
+    CrlServer,
+    TlsServer,
+    closed_port,
+)
 
-STEPS = ["dns", "tcp", "server_cert", "tls", "amqp"]
+PATH_STEPS = ["dns", "tcp", "server_cert", "tls", "amqp"]
+STEPS = [*PATH_STEPS, "cert_expiry", "crl"]
+CRL_REASON = "CRL IGC-Santé lente ou injoignable"
 real_getaddrinfo = socket.getaddrinfo
 real_amqp_connection = pika.Connection
 
@@ -51,6 +61,13 @@ class RunCycleTestCase(unittest.TestCase):
         ):
             setattr(self, name, target.start())
             self.addCleanup(target.stop)
+        self.crl_timeout(10)
+
+    def crl_timeout(self, seconds):
+        # Large by default, so that a slow CI does not change the result
+        target = patch("checks.crl.CRL_TIMEOUT", seconds)
+        target.start()
+        self.addCleanup(target.stop)
 
     def settings(self, port, cert=None, **overrides):
         cert_path, key_path = cert or self.client_cert
@@ -76,11 +93,13 @@ class RunCycleTestCase(unittest.TestCase):
         self.assertEqual(result.failed_step, step)
         self.assertFalse(result.inconclusive)
         self.assertTrue(result.reason)
-        index = STEPS.index(step)
+        index = PATH_STEPS.index(step)
         expected = {
             name: "OK" if i < index else "KO" if i == index else "SKIPPED"
-            for i, name in enumerate(STEPS)
+            for i, name in enumerate(PATH_STEPS)
         }
+        # The certificate used in most tests is valid and has no CRL address
+        expected.update(cert_expiry="OK", crl="SKIPPED")
         if server_cert:
             expected["server_cert"] = server_cert
         self.assertEqual(result.steps, expected)
@@ -89,9 +108,10 @@ class RunCycleTestCase(unittest.TestCase):
     def test_all_steps_ok(self, version):
         with self.server(tls_version=version) as server:
             result = run_cycle(self.settings(server.port))
-        self.assertEqual(result.steps, dict.fromkeys(STEPS, "OK"))
+        self.assertEqual(result.steps, {**dict.fromkeys(STEPS, "OK"), "crl": "SKIPPED"})
         self.assertIsNone(result.failed_step)
         self.assertIsNone(result.reason)
+        self.assertGreater(result.measures.handshake_duration, 0)
         self.assertEqual(server.connections, 1)
 
     def test_amqp_uses_the_resolved_address_and_the_client_certificate(self):
@@ -209,10 +229,17 @@ class RunCycleTestCase(unittest.TestCase):
     def test_next_address_is_used_when_the_first_one_does_not_answer(self):
         with self.server() as server:
             port = server.port
-            self.getaddrinfo.side_effect = lambda *args, **kwargs: [
-                (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))
-                for address in ("127.0.0.2", "127.0.0.1")
-            ]
+
+            def resolve(host, *args, **kwargs):
+                addresses = (
+                    ("127.0.0.2", "127.0.0.1") if host == SERVER_NAME else (host,)
+                )
+                return [
+                    (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))
+                    for address in addresses
+                ]
+
+            self.getaddrinfo.side_effect = resolve
             real_connect = socket.create_connection
 
             def connect(address, **kwargs):
@@ -235,7 +262,7 @@ class RunCycleTestCase(unittest.TestCase):
         elif problem == "expired":
             cert = self.ca.issue("test-client", -10, -1)
         elif problem == "not_yet_valid":
-            cert = self.ca.issue("test-client", 1, 10)
+            cert = self.ca.issue("test-client", 1, 90)
         elif problem == "bad_key":
             overrides["key_path"] = self.server_cert[1]
         else:
@@ -244,8 +271,130 @@ class RunCycleTestCase(unittest.TestCase):
         self.assertTrue(result.inconclusive)
         self.assertIsNone(result.failed_step)
         self.assertTrue(result.reason)
-        self.assertEqual(result.steps, dict.fromkeys(STEPS, "SKIPPED"))
+        cert_expiry = {"missing": "SKIPPED", "expired": "KO"}.get(problem, "OK")
+        self.assertEqual(
+            result.steps,
+            {**dict.fromkeys(STEPS, "SKIPPED"), "cert_expiry": cert_expiry},
+        )
         self.getaddrinfo.assert_not_called()
+
+    @parameterized.expand(
+        [
+            ("client_31_days", 31, 90, "OK"),
+            ("client_29_days", 29, 90, "WARN"),
+            ("client_6_days", 6, 90, "KO"),
+            ("server_29_days", 90, 29, "WARN"),
+            ("server_6_days", 90, 6, "KO"),
+        ]
+    )
+    def test_cert_expiry(self, _, client_days, server_days, expected):
+        # One more minute: the certificates are issued just before the test
+        client = self.ca.issue("test-client", end_days=client_days + 0.001)
+        server_cert = self.ca.issue(SERVER_NAME, end_days=server_days + 0.001)
+        with self.server(server_cert) as server:
+            result = run_cycle(self.settings(server.port, client))
+        self.assertEqual(result.steps["cert_expiry"], expected)
+        self.assertIsNone(result.failed_step)
+        now = time.time()
+        for name, days in (("client", client_days), ("server", server_days)):
+            self.assertAlmostEqual(
+                result.measures.cert_not_after[name], now + days * 86400, delta=300
+            )
+
+    def test_client_expiry_is_checked_when_the_path_fails(self):
+        cert = self.ca.issue("test-client", end_days=6)
+        result = run_cycle(self.settings(closed_port(), cert))
+        self.assertEqual(result.failed_step, "tcp")
+        self.assertEqual(result.steps["cert_expiry"], "KO")
+        self.assertEqual(list(result.measures.cert_not_after), ["client"])
+
+    def crl_body(self, end_days=1, encoding=serialization.Encoding.DER):
+        return self.ca.crl(self.client_cert[0], end_days).public_bytes(encoding)
+
+    def run_with_crl(self, crl_server, port=None, **server_options):
+        cert = self.ca.issue("test-client", crl_url=crl_server.url)
+        with self.server(**server_options) as server:
+            return run_cycle(self.settings(port or server.port, cert, handshake_max=1))
+
+    @parameterized.expand([serialization.Encoding.DER, serialization.Encoding.PEM])
+    def test_valid_crl(self, encoding):
+        with CrlServer(self.crl_body(encoding=encoding)) as crl_server:
+            result = self.run_with_crl(crl_server)
+        self.assertEqual(result.steps["crl"], "OK")
+        self.assertGreater(result.measures.crl_duration, 0)
+        self.assertAlmostEqual(
+            result.measures.crl_next_update, time.time() + 86400, delta=300
+        )
+
+    @parameterized.expand(
+        [
+            "error",
+            "unreadable",
+            "outdated",
+            "bad_redirect",
+            "too_large",
+            "slow",
+            "slow_headers",
+            "slow_body",
+        ]
+    )
+    def test_crl_failure_does_not_change_the_status(self, problem):
+        options = {
+            "error": {"body": self.crl_body(), "status": 500},
+            "unreadable": {"body": b"<html>"},
+            "outdated": {"body": self.crl_body(end_days=-1)},
+            "bad_redirect": {"status": 302, "location": "http://[::1"},
+            "too_large": {"endless": True},
+            "slow": {"body": self.crl_body(), "delay": 10},
+            "slow_headers": {"body": self.crl_body(), "drip": "headers"},
+            "slow_body": {"body": self.crl_body(), "drip": "body"},
+        }[problem]
+        slow = problem.startswith("slow")
+        if slow:
+            self.crl_timeout(0.5)
+        with CrlServer(**options) as crl_server:
+            result = self.run_with_crl(crl_server)
+        self.assertEqual(result.steps["crl"], "KO")
+        self.assertIsNone(result.failed_step)
+        self.assertIsNone(result.reason)
+        if slow:
+            self.assertGreaterEqual(result.measures.crl_duration, 0.5)
+        # Under the 10 s of the server and of the default limit of the tests
+        self.assertLess(result.measures.crl_duration, 5)
+
+    def test_crl_failure_explains_a_tls_failure(self):
+        with CrlServer(status=500) as crl_server:
+            result = self.run_with_crl(crl_server, delay=10)
+        self.assertEqual(result.failed_step, "tls")
+        self.assertEqual(result.reason, CRL_REASON)
+        self.assertGreaterEqual(result.measures.handshake_duration, 1)
+
+    def test_crl_failure_does_not_explain_another_failure(self):
+        with CrlServer(status=500) as crl_server:
+            result = self.run_with_crl(crl_server, port=closed_port())
+        self.assertEqual(result.failed_step, "tcp")
+        self.assertEqual(result.steps["crl"], "KO")
+        self.assertNotEqual(result.reason, CRL_REASON)
+        self.assertIsNone(result.measures.handshake_duration)
+
+    def test_unexpected_crl_error_does_not_hide_an_outage(self):
+        with (
+            CrlServer() as crl_server,
+            patch("checks.client_path.crl_url", side_effect=RuntimeError()),
+        ):
+            result = self.run_with_crl(crl_server, port=closed_port())
+        self.assertEqual(result.failed_step, "tcp")
+        self.assertFalse(result.inconclusive)
+        self.assertEqual(result.steps["crl"], "KO")
+
+    def test_crl_failure_does_not_hide_a_revoked_certificate(self):
+        with CrlServer(status=500) as crl_server:
+            cert = self.ca.issue("test-client", crl_url=crl_server.url)
+            with self.server(crl=self.ca.revoke(cert[0])) as server:
+                result = run_cycle(self.settings(server.port, cert))
+        self.assertTrue(result.inconclusive)
+        self.assertEqual(result.steps["crl"], "KO")
+        self.assertIn("révoqué", result.reason)
 
 
 OK = CycleResult(steps=dict.fromkeys(STEPS, "OK"))
