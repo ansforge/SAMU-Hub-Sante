@@ -6,7 +6,7 @@ import socket
 import ssl
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,14 +15,21 @@ from cryptography import x509
 from cryptography.x509.oid import NameOID
 from pika.adapters.utils.connection_workflow import AMQPConnectorException
 
+from checks.crl import check_crl, crl_url
 from checks.status import Status
 
-STEPS = ("dns", "tcp", "server_cert", "tls", "amqp")
+# The last two always run and never make the path DOWN
+STEPS = ("dns", "tcp", "server_cert", "tls", "amqp", "cert_expiry", "crl")
 OK = "OK"
+WARN = "WARN"
 KO = "KO"
 SKIPPED = "SKIPPED"
 
 FAILURES_BEFORE_DOWN = 2
+CRL_REASON = "CRL IGC-Santé aussi en échec"
+DAY = 86400
+EXPIRY_WARNING = 30 * DAY
+EXPIRY_FAILURE = 7 * DAY
 TCP_TIMEOUT = 3
 AMQP_TIMEOUT = 5
 # AMQPConnectorException (TLS cut or blocked) does not inherit from AMQPError
@@ -46,6 +53,16 @@ class ClientPathSettings:
     server_ca_path: str
 
 
+@dataclass
+class Measures:
+    """Values of a cycle for the metrics. None or absent: not measured."""
+
+    handshake_duration: float | None = None
+    cert_not_after: dict[str, float] = field(default_factory=dict)
+    crl_duration: float | None = None
+    crl_next_update: float | None = None
+
+
 @dataclass(frozen=True)
 class CycleResult:
     steps: dict[str, str]
@@ -53,18 +70,22 @@ class CycleResult:
     reason: str | None = None
     # The test itself does not work: nothing can be said about the Hub.
     inconclusive: bool = False
+    measures: Measures = field(default_factory=Measures)
 
 
 class StepError(Exception):
-    def __init__(self, step: str, reason: str, inconclusive: bool = False):
+    def __init__(self, step: str | None, reason: str, inconclusive: bool = False):
         super().__init__(reason)
         self.step = step
         self.reason = reason
         self.inconclusive = inconclusive
 
 
-class UnusableClientError(Exception):
+class UnusableClientError(StepError):
     """The test client cannot be used (certificate, key or CA)."""
+
+    def __init__(self, reason: str):
+        super().__init__(None, reason, inconclusive=True)
 
 
 def skipped_steps() -> dict[str, str]:
@@ -72,47 +93,97 @@ def skipped_steps() -> dict[str, str]:
 
 
 def run_cycle(settings: ClientPathSettings) -> CycleResult:
-    """Run the steps in order and stop at the first failure.
+    """Test the path, then the certificates and the CRL, even after a failure.
 
     The reasons are exposed by /health: they never contain the text of an exception,
     which may give internal names. The details are only logged.
     """
     steps = skipped_steps()
+    measures = Measures()
+    failure = None
     try:
-        context = _client_context(settings)
+        cert = _load_client_cert(settings)
+        measures.cert_not_after["client"] = cert.not_valid_after_utc.timestamp()
     except UnusableClientError as error:
-        logging.warning("Client path: unusable test client", exc_info=True)
-        return CycleResult(steps, reason=str(error), inconclusive=True)
+        logging.warning("Client path: no certificate", exc_info=True)
+        return CycleResult(steps, reason=error.reason, inconclusive=True)
 
     try:
-        addresses = _resolve(settings)
-        steps["dns"] = OK
-        connection, address = _connect(addresses, settings.port)
-        with connection:
-            steps["tcp"] = OK
-            _check_tls(connection, context, address, settings, steps)
-        try:
-            _check_amqp(address, context, settings)
-        finally:
-            # A closed pika connection keeps its sockets until the garbage collector
-            # runs, as its objects reference each other.
-            gc.collect()
-        steps["amqp"] = OK
+        _check_path(cert, settings, steps, measures)
     except StepError as error:
         logging.warning("Client path: step %s failed", error.step, exc_info=True)
-        steps[error.step] = KO
-        return CycleResult(steps, error.step, error.reason, error.inconclusive)
-    return CycleResult(steps)
+        failure = error
+        if error.step:
+            steps[error.step] = KO
+
+    steps["cert_expiry"] = _expiry_step(measures)
+    steps["crl"] = _crl_step(cert, measures)
+
+    if failure is None:
+        return CycleResult(steps, measures=measures)
+    reason = failure.reason
+    if steps["tls"] == steps["crl"] == KO and not failure.inconclusive:
+        reason = f"{reason}. {CRL_REASON}"
+    return CycleResult(steps, failure.step, reason, failure.inconclusive, measures)
 
 
-def _client_context(settings: ClientPathSettings) -> ssl.SSLContext:
+def _load_client_cert(settings: ClientPathSettings) -> x509.Certificate:
     try:
-        cert = x509.load_pem_x509_certificate(Path(settings.cert_path).read_bytes())
+        return x509.load_pem_x509_certificate(Path(settings.cert_path).read_bytes())
     except (OSError, ValueError) as error:
         raise UnusableClientError(
             "Certificat du client de test absent ou illisible"
         ) from error
 
+
+def _expiry_step(measures: Measures) -> str:
+    remaining = min(measures.cert_not_after.values()) - time.time()
+    if remaining < EXPIRY_FAILURE:
+        return KO
+    return WARN if remaining < EXPIRY_WARNING else OK
+
+
+def _crl_step(cert: x509.Certificate, measures: Measures) -> str:
+    try:
+        url = crl_url(cert)
+        if url is None:
+            return SKIPPED
+        crl = check_crl(url)
+    except Exception:
+        # Must never replace the result of the path, which may be an outage
+        logging.exception("Client path: unexpected error in step crl")
+        return KO
+    measures.crl_duration = crl.duration
+    measures.crl_next_update = crl.next_update
+    return OK if crl.ok else KO
+
+
+def _check_path(
+    cert: x509.Certificate,
+    settings: ClientPathSettings,
+    steps: dict[str, str],
+    measures: Measures,
+) -> None:
+    """Run the steps of the connection in order and stop at the first failure."""
+    context = _client_context(cert, settings)
+    addresses = _resolve(settings)
+    steps["dns"] = OK
+    connection, address = _connect(addresses, settings.port)
+    with connection:
+        steps["tcp"] = OK
+        _check_tls(connection, context, address, settings, steps, measures)
+    try:
+        _check_amqp(address, context, settings)
+    finally:
+        # A closed pika connection keeps its sockets until the garbage collector
+        # runs, as its objects reference each other.
+        gc.collect()
+    steps["amqp"] = OK
+
+
+def _client_context(
+    cert: x509.Certificate, settings: ClientPathSettings
+) -> ssl.SSLContext:
     now = datetime.now(timezone.utc)
     if now > cert.not_valid_after_utc:
         raise UnusableClientError("Certificat du client de test expiré")
@@ -161,6 +232,7 @@ def _check_tls(
     address: str,
     settings: ClientPathSettings,
     steps: dict[str, str],
+    measures: Measures,
 ) -> None:
     """Check the server certificate, then that the client certificate is accepted.
 
@@ -168,20 +240,27 @@ def _check_tls(
     certificate and the CRL. The result is only known with the first AMQP answer,
     which is therefore part of the measured duration.
     """
-    deadline = time.monotonic() + settings.handshake_max
+    start = time.monotonic()
+    deadline = start + settings.handshake_max
     try:
         connection.settimeout(settings.handshake_max)
         with context.wrap_socket(connection, server_hostname=settings.host) as tls:
             steps["server_cert"] = OK
+            measures.cert_not_after["server"] = ssl.cert_time_to_seconds(
+                tls.getpeercert()["notAfter"]
+            )
             tls.settimeout(max(deadline - time.monotonic(), 0.001))
             tls.sendall(AMQP_HEADER)
             if not tls.recv(1):
                 raise StepError("tls", "Connexion fermée par le serveur")
+            measures.handshake_duration = time.monotonic() - start
     except ssl.SSLCertVerificationError as error:
         raise StepError(
-            "server_cert", _server_cert_reason(address, settings)
+            "server_cert", _rejected_cert_reason(address, settings, measures)
         ) from error
     except TimeoutError as error:
+        # The duration reached is published: it is the one the alerts look for.
+        measures.handshake_duration = time.monotonic() - start
         raise StepError(
             "tls",
             f"Connexion TLS trop lente (plus de {settings.handshake_max:g} s)",
@@ -199,16 +278,13 @@ def _check_tls(
     steps["tls"] = OK
 
 
-def _server_cert_reason(address: str, settings: ClientPathSettings) -> str:
-    if _served_common_name(address, settings) == TRAEFIK_DEFAULT_CERT:
-        return "Route AMQPS absente (certificat par défaut de Traefik)"
-    return "Certificat du serveur invalide"
+def _rejected_cert_reason(
+    address: str, settings: ClientPathSettings, measures: Measures
+) -> str:
+    """Read the rejected certificate, and its expiry when it is the one of the Hub.
 
-
-def _served_common_name(address: str, settings: ClientPathSettings) -> str | None:
-    """Read the name of a rejected certificate. Python does not give it after a failed
-    verification: a second connection, without verification and without any data sent,
-    is needed."""
+    Python does not give it after a failed verification: a second connection, without
+    verification and without any data sent, is needed."""
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -221,10 +297,12 @@ def _served_common_name(address: str, settings: ClientPathSettings) -> str | Non
         ):
             cert = x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
         names = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
-        return names[0].value if names else None
+        if names and names[0].value == TRAEFIK_DEFAULT_CERT:
+            return "Route AMQPS absente (certificat par défaut de Traefik)"
+        measures.cert_not_after["server"] = cert.not_valid_after_utc.timestamp()
     except (OSError, ValueError):
         logging.warning("Client path: server certificate not readable", exc_info=True)
-        return None
+    return "Certificat du serveur invalide"
 
 
 def _check_amqp(
@@ -269,7 +347,8 @@ class ClientPathState:
         self._status = Status.UNKNOWN
         self._last: tuple[float, dict] | None = None
 
-    def record(self, result: CycleResult) -> None:
+    def record(self, result: CycleResult) -> Status:
+        """Return the status after this cycle."""
         if result.inconclusive:
             self._failures = 0
             self._status = Status.UNKNOWN
@@ -281,6 +360,7 @@ class ClientPathState:
             self._failures = 0
             self._status = Status.UP
         self._last = (self._clock(), self._describe(result))
+        return self._status
 
     def _describe(self, result: CycleResult) -> dict:
         description = {"status": self._status.value}

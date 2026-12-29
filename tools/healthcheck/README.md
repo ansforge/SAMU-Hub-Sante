@@ -73,7 +73,7 @@ A `DEGRADED` dispatcher (MongoDB unreachable) only affects the 15-18 routing. Th
 
 The other checks use the RabbitMQ management API: they stay `UP` when the clients can no longer connect in AMQPS. When `CLIENT_PATH_ENABLED=true`, a background thread connects to the Hub as a client does, every `CLIENT_PATH_PERIOD` seconds. `/health` and `/internal/health` only read the last result, in the `client_path` component. It is published for information: it does not change the global `status`.
 
-A cycle stops at the first failed step, the next ones are `SKIPPED`:
+A cycle runs the steps of the connection and stops at the first failed one, the next ones are `SKIPPED`:
 
 | Step | Check |
 | --- | --- |
@@ -84,6 +84,15 @@ A cycle stops at the first failed step, the next ones are `SKIPPED`:
 | `amqp` | Connection to `CLIENT_PATH_VHOST`, authenticated by the certificate |
 
 When TLS fails before the end of the handshake, `server_cert` is `SKIPPED` as it could not be confirmed.
+
+Two more steps then run, even after a failure, unless the client certificate cannot be read. They announce a future outage and never make `client_path` `DOWN`:
+
+| Step | Check |
+| --- | --- |
+| `cert_expiry` | Expiry of the client certificate, and of the server one when it was read: `WARN` under 30 days, `KO` under 7 days |
+| `crl` | Download of the CRL given by the client certificate: `KO` on error, after 1.5 s in total, over 10 MB or when the CRL is outdated. `SKIPPED` when the certificate gives no HTTP address |
+
+If `tls` and `crl` both fail, the reason also mentions the CRL.
 
 | Status | Meaning |
 | --- | --- |
@@ -104,6 +113,20 @@ When TLS fails before the end of the handshake, `server_cert` is `SKIPPED` as it
 | `CLIENT_PATH_SERVER_CA_PATH` | `/etc/ssl/certs/hubsante-rabbitmq-ca.crt` |
 
 Each Gunicorn worker runs its own test and keeps its own result: two calls in a row may differ for one period after a change.
+
+These metrics are published on `/metrics` only when the test is enabled:
+
+| Metric | Value |
+| --- | --- |
+| `client_path_status` | `1` = `UP`, `0` = `DOWN`, `-1` = `UNKNOWN` (initial value) |
+| `client_path_step_ok{step}` | `1` if `OK` or `WARN`, `0` if `KO`, absent if `SKIPPED` |
+| `client_path_handshake_duration_seconds` | Duration of the last TLS connection, first AMQP answer included |
+| `client_path_cert_not_after_timestamp_seconds{cert}` | Expiry of the `client` or `server` certificate |
+| `client_path_crl_duration_seconds` | Duration of the last CRL download |
+| `client_path_crl_next_update_timestamp_seconds` | End of validity of the CRL |
+| `client_path_last_run_timestamp_seconds` | End of the last cycle, `0` before the first one |
+
+A duration that was not measured in the last cycle is `NaN`. The dates keep their last known value. If the test stops running, `client_path_status` keeps its last value too: an alert on it must also check `client_path_last_run_timestamp_seconds`.
 
 ## Status metrics
 

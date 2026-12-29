@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import Mock, mock_open, patch
 
 import requests
+from prometheus_client import CollectorRegistry, generate_latest
 
 from checks.client_path import ClientPathState, CycleResult
 from client_path_runner import ClientPathRunner
@@ -92,7 +93,9 @@ class HealthEndpointTestCase(unittest.TestCase):
 
     def test_disabled(self):
         threads = threading.active_count()
-        self.assertIsNone(healthcheck.create_client_path_runner(None))
+        registry = CollectorRegistry()
+        self.assertIsNone(healthcheck.create_client_path_runner(None, registry))
+        self.assertEqual(generate_latest(registry), b"")
         self.assertEqual(threading.active_count(), threads)
         for endpoint in self.ENDPOINTS:
             self.assertNotIn("client_path", self.body(endpoint, None)["components"])
@@ -120,9 +123,10 @@ class HealthEndpointTestCase(unittest.TestCase):
         self.assertEqual(body["components"]["client_path"]["status"], "UNKNOWN")
 
     def test_create_runner(self):
-        settings = Mock(period=60)
-        with patch("healthcheck.run_cycle", return_value=OK) as cycle:
-            runner = healthcheck.create_client_path_runner(settings)
+        settings = Mock(period=0.01)
+        registry = CollectorRegistry()
+        with patch("healthcheck.run_cycle", return_value=KO) as cycle:
+            runner = healthcheck.create_client_path_runner(settings, registry)
             self.addCleanup(runner.stop)
-            wait_until(lambda: runner.snapshot()["status"] == "UP")
-        cycle.assert_called_once_with(settings)
+            wait_until(lambda: registry.get_sample_value("client_path_status") == 0)
+            cycle.assert_called_with(settings)
