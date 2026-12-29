@@ -39,6 +39,7 @@ class ClientPathSettings:
     host: str
     port: int
     vhost: str
+    period: float
     handshake_max: float
     cert_path: str
     key_path: str

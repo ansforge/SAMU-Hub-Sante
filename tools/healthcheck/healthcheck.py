@@ -16,19 +16,9 @@ from checks.annuaire import AnnuaireHealthcheck
 from checks.hubex_partners_shovels import HubexPartnersHealthcheck
 from checks.hubex_consumers import HubexConsumersHealthcheck
 from checks.mongo import MongoDBHealthcheck
-from checks.client_path import ClientPathSettings, run_cycle
+from checks.client_path import run_cycle
 from client_path_runner import ClientPathRunner
-from config import (
-    CLIENT_PATH_CERT_PATH,
-    CLIENT_PATH_ENABLED,
-    CLIENT_PATH_HANDSHAKE_MAX,
-    CLIENT_PATH_HOST,
-    CLIENT_PATH_KEY_PATH,
-    CLIENT_PATH_PERIOD,
-    CLIENT_PATH_PORT,
-    CLIENT_PATH_SERVER_CA_PATH,
-    CLIENT_PATH_VHOST,
-)
+from config import CLIENT_PATH_SETTINGS
 import argparse
 
 app = Flask(__name__)
@@ -69,25 +59,16 @@ DEFAULT_FLASK_HOST = "0.0.0.0"
 DEFAULT_FLASK_PORT = 8080
 
 
-def create_client_path_runner(enabled):
+def create_client_path_runner(settings):
     """Start the client path test, one thread per Gunicorn worker."""
-    if not enabled:
+    if settings is None:
         return None
-    settings = ClientPathSettings(
-        host=CLIENT_PATH_HOST,
-        port=CLIENT_PATH_PORT,
-        vhost=CLIENT_PATH_VHOST,
-        handshake_max=CLIENT_PATH_HANDSHAKE_MAX,
-        cert_path=CLIENT_PATH_CERT_PATH,
-        key_path=CLIENT_PATH_KEY_PATH,
-        server_ca_path=CLIENT_PATH_SERVER_CA_PATH,
-    )
-    runner = ClientPathRunner(lambda: run_cycle(settings), CLIENT_PATH_PERIOD)
+    runner = ClientPathRunner(lambda: run_cycle(settings), settings.period)
     runner.start()
     return runner
 
 
-client_path_runner = create_client_path_runner(CLIENT_PATH_ENABLED)
+client_path_runner = create_client_path_runner(CLIENT_PATH_SETTINGS)
 
 
 def _component_status(components, name):

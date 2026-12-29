@@ -58,6 +58,7 @@ class RunCycleTestCase(unittest.TestCase):
             "host": SERVER_NAME,
             "port": port,
             "vhost": "healthcheck",
+            "period": 60,
             "handshake_max": 0.5,
             "cert_path": cert_path,
             "key_path": key_path,

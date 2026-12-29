@@ -54,6 +54,10 @@ class HealthCheckTestCase(unittest.TestCase):
         perimeters = patch.dict(dispatcher.dispatcher_perimeters, DISPATCHER_PERIMETERS)
         perimeters.start()
         self.addCleanup(perimeters.stop)
+        # The result must not depend on the variables of the developer.
+        client_path = patch("healthcheck.client_path_runner", None)
+        client_path.start()
+        self.addCleanup(client_path.stop)
 
     def tearDown(self):
         logging.disable(logging.NOTSET)

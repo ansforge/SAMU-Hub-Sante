@@ -3,7 +3,7 @@ import logging
 import threading
 import time
 import unittest
-from unittest.mock import mock_open, patch
+from unittest.mock import Mock, mock_open, patch
 
 import requests
 
@@ -96,10 +96,11 @@ class HealthEndpointTestCase(unittest.TestCase):
             return json.loads(self.client.get(endpoint).data)
 
     def test_disabled(self):
-        self.assertIsNone(healthcheck.client_path_runner)
+        threads = threading.active_count()
+        self.assertIsNone(healthcheck.create_client_path_runner(None))
+        self.assertEqual(threading.active_count(), threads)
         for endpoint in self.ENDPOINTS:
             self.assertNotIn("client_path", self.body(endpoint, None)["components"])
-        self.assertNotIn("client-path", [t.name for t in threading.enumerate()])
 
     def test_result_is_added_without_changing_the_rest(self):
         runner = ClientPathRunner(lambda: KO, 60)
@@ -124,9 +125,9 @@ class HealthEndpointTestCase(unittest.TestCase):
         self.assertEqual(body["components"]["client_path"]["status"], "UNKNOWN")
 
     def test_create_runner(self):
-        self.assertIsNone(healthcheck.create_client_path_runner(enabled=False))
+        settings = Mock(period=60)
         with patch("healthcheck.run_cycle", return_value=OK) as cycle:
-            runner = healthcheck.create_client_path_runner(enabled=True)
+            runner = healthcheck.create_client_path_runner(settings)
             self.addCleanup(runner.stop)
             wait_until(lambda: runner.snapshot()["status"] == "UP")
-        self.assertEqual(cycle.call_args.args[0].vhost, "healthcheck")
+        cycle.assert_called_once_with(settings)
