@@ -16,6 +16,9 @@ from checks.annuaire import AnnuaireHealthcheck
 from checks.hubex_partners_shovels import HubexPartnersHealthcheck
 from checks.hubex_consumers import HubexConsumersHealthcheck
 from checks.mongo import MongoDBHealthcheck
+from checks.client_path import run_cycle
+from client_path_runner import ClientPathRunner
+from config import CLIENT_PATH_SETTINGS
 import argparse
 
 app = Flask(__name__)
@@ -54,6 +57,18 @@ HEALTH_EXTERNAL_ENDPOINT = "/health"
 HEALTH_INTERNAL_ENDPOINT = "/internal/health"
 DEFAULT_FLASK_HOST = "0.0.0.0"
 DEFAULT_FLASK_PORT = 8080
+
+
+def create_client_path_runner(settings):
+    """Start the client path test, one thread per Gunicorn worker."""
+    if settings is None:
+        return None
+    runner = ClientPathRunner(lambda: run_cycle(settings), settings.period)
+    runner.start()
+    return runner
+
+
+client_path_runner = create_client_path_runner(CLIENT_PATH_SETTINGS)
 
 
 def _component_status(components, name):
@@ -110,6 +125,9 @@ def compute_globale_status(custom_checkers):
             components.update(future.result())
 
     platform = compute_platform_status(components)
+    # Published only: it has no effect on the global status.
+    if client_path_runner:
+        components["client_path"] = client_path_runner.snapshot()
     result = OrderedDict(
         [
             ("status", platform["status"]),
