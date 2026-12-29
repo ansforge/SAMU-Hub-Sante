@@ -49,6 +49,13 @@ class ClientPathMetricsTestCase(unittest.TestCase):
         self.assertEqual(self.value("crl_next_update_timestamp_seconds"), 3000)
         self.assertEqual(self.value("last_run_timestamp_seconds"), 500)
 
+        # Durations are only valid for one cycle, dates stay true
+        self.metrics.record(Status.DOWN, CycleResult(steps={}))
+        self.assertTrue(math.isnan(self.value("handshake_duration_seconds")))
+        self.assertTrue(math.isnan(self.value("crl_duration_seconds")))
+        self.assertEqual(self.value("crl_next_update_timestamp_seconds"), 3000)
+        self.assertEqual(self.value(name, cert="server"), 2000)
+
     def test_steps(self):
         steps = {"dns": "OK", "cert_expiry": "WARN", "crl": "KO"}
         self.metrics.record(Status.UP, CycleResult(steps=steps))
@@ -57,14 +64,3 @@ class ClientPathMetricsTestCase(unittest.TestCase):
         self.assertEqual(self.value("step_ok", step="crl"), 0)
         self.metrics.record(Status.UP, CycleResult(steps={**steps, "crl": "SKIPPED"}))
         self.assertIsNone(self.value("step_ok", step="crl"))
-
-    def test_missing_measures(self):
-        """Durations are only valid for one cycle, dates stay true."""
-        self.metrics.record(Status.UP, CycleResult(steps={}, measures=MEASURES))
-        self.metrics.record(Status.DOWN, CycleResult(steps={}))
-        self.assertTrue(math.isnan(self.value("handshake_duration_seconds")))
-        self.assertTrue(math.isnan(self.value("crl_duration_seconds")))
-        self.assertEqual(self.value("crl_next_update_timestamp_seconds"), 3000)
-        self.assertEqual(
-            self.value("cert_not_after_timestamp_seconds", cert="server"), 2000
-        )

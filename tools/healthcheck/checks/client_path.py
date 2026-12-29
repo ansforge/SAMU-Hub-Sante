@@ -347,7 +347,8 @@ class ClientPathState:
         self._status = Status.UNKNOWN
         self._last: tuple[float, dict] | None = None
 
-    def record(self, result: CycleResult) -> None:
+    def record(self, result: CycleResult) -> Status:
+        """Return the status after this cycle."""
         if result.inconclusive:
             self._failures = 0
             self._status = Status.UNKNOWN
@@ -359,6 +360,7 @@ class ClientPathState:
             self._failures = 0
             self._status = Status.UP
         self._last = (self._clock(), self._describe(result))
+        return self._status
 
     def _describe(self, result: CycleResult) -> dict:
         description = {"status": self._status.value}
@@ -376,11 +378,6 @@ class ClientPathState:
         if self._clock() - recorded_at > self._max_age:
             return self._unknown("Dernier résultat trop ancien")
         return {**description, "steps": dict(description["steps"])}
-
-    @property
-    def status(self) -> Status:
-        """Status after the last recorded cycle."""
-        return self._status
 
     @staticmethod
     def _unknown(reason: str) -> dict:

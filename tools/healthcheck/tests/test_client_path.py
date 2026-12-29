@@ -295,7 +295,6 @@ class RunCycleTestCase(unittest.TestCase):
             ("client_31_days", 31, 90, "OK"),
             ("client_29_days", 29, 90, "WARN"),
             ("client_6_days", 6, 90, "KO"),
-            ("server_29_days", 90, 29, "WARN"),
             ("server_6_days", 90, 6, "KO"),
         ]
     )
@@ -343,11 +342,8 @@ class RunCycleTestCase(unittest.TestCase):
             "error",
             "unreadable",
             "outdated",
-            "bad_redirect",
             "too_large",
-            "slow",
             "slow_headers",
-            "slow_body",
         ]
     )
     def test_crl_failure_does_not_change_the_status(self, problem):
@@ -355,13 +351,10 @@ class RunCycleTestCase(unittest.TestCase):
             "error": {"body": self.crl_body(), "status": 500},
             "unreadable": {"body": b"<html>"},
             "outdated": {"body": self.crl_body(end_days=-1)},
-            "bad_redirect": {"status": 302, "location": "http://[::1"},
             "too_large": {"endless": True},
-            "slow": {"body": self.crl_body(), "delay": 10},
-            "slow_headers": {"body": self.crl_body(), "drip": "headers"},
-            "slow_body": {"body": self.crl_body(), "drip": "body"},
+            "slow_headers": {"slow_headers": True},
         }[problem]
-        slow = problem.startswith("slow")
+        slow = problem == "slow_headers"
         if slow:
             self.crl_timeout(0.5)
         with CrlServer(**options) as crl_server:

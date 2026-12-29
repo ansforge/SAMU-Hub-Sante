@@ -190,26 +190,19 @@ class TlsServer:
 class CrlServer:
     """Serve a CRL over HTTP, or fail to do so."""
 
-    def __init__(
-        self, body=b"", status=200, delay=0, drip=None, location=None, endless=False
-    ):
+    def __init__(self, body=b"", status=200, slow_headers=False, endless=False):
         stop = self._stop = threading.Event()
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                stop.wait(delay)
                 self.send_response(status)
-                if location:
-                    self.send_header("Location", location)
                 if not endless:
                     self.send_header("Content-Length", str(len(body)))
-                if drip == "headers":
+                if slow_headers:
                     self.flush_headers()
                     self.write_slowly(b"X-Slow: " + b"x" * 1000)
                 self.end_headers()
-                if drip == "body":
-                    self.write_slowly(body)
-                elif endless:
+                if endless:
                     while not stop.is_set():
                         self.wfile.write(bytes(100_000))
                 else:

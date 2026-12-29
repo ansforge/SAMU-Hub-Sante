@@ -44,9 +44,9 @@ class ClientPathRunner:
         while not self._stop.is_set():
             start = time.monotonic()
             result = self._run_cycle()
-            self.state.record(result)
+            status = self.state.record(result)
             if self._metrics:
-                self._metrics.record(self.state.status, result)
+                self._metrics.record(status, result)
             self._stop.wait(max(self._period - (time.monotonic() - start), 0))
 
     def _run_cycle(self) -> CycleResult:
