@@ -26,7 +26,7 @@ from tests.client_path_helpers import (
 
 PATH_STEPS = ["dns", "tcp", "server_cert", "tls", "amqp"]
 STEPS = [*PATH_STEPS, "cert_expiry", "crl"]
-CRL_REASON = "CRL IGC-Santé lente ou injoignable"
+CRL_REASON = "CRL IGC-Santé aussi en échec"
 real_getaddrinfo = socket.getaddrinfo
 real_amqp_connection = pika.Connection
 
@@ -151,6 +151,16 @@ class RunCycleTestCase(unittest.TestCase):
         self.assert_failed_at(result, "server_cert")
         self.assertNotIn("Traefik", result.reason)
 
+    def test_expired_server_certificate(self):
+        cert = self.ca.issue(SERVER_NAME, -10, -1)
+        with self.server(cert) as server:
+            result = run_cycle(self.settings(server.port))
+        self.assertEqual(result.failed_step, "server_cert")
+        self.assertEqual(result.steps["cert_expiry"], "KO")
+        self.assertAlmostEqual(
+            result.measures.cert_not_after["server"], time.time() - 86400, delta=300
+        )
+
     def test_traefik_default_certificate(self):
         cert = Authority(self.directory, "traefik").issue("TRAEFIK DEFAULT CERT")
         with self.server(cert, client_ca=None) as server:
@@ -159,6 +169,8 @@ class RunCycleTestCase(unittest.TestCase):
         self.assertEqual(
             result.reason, "Route AMQPS absente (certificat par défaut de Traefik)"
         )
+        # Not the certificate of the Hub: its expiry means nothing
+        self.assertEqual(list(result.measures.cert_not_after), ["client"])
 
     def test_client_certificate_refused_in_tls_1_3(self):
         cert = Authority(self.directory, "unknown").issue("test-client")
@@ -362,19 +374,20 @@ class RunCycleTestCase(unittest.TestCase):
         # Under the 10 s of the server and of the default limit of the tests
         self.assertLess(result.measures.crl_duration, 5)
 
-    def test_crl_failure_explains_a_tls_failure(self):
+    def test_crl_failure_is_added_to_the_reason_of_a_tls_failure(self):
         with CrlServer(status=500) as crl_server:
             result = self.run_with_crl(crl_server, delay=10)
         self.assertEqual(result.failed_step, "tls")
-        self.assertEqual(result.reason, CRL_REASON)
+        self.assertIn("trop lente", result.reason)
+        self.assertIn(CRL_REASON, result.reason)
         self.assertGreaterEqual(result.measures.handshake_duration, 1)
 
-    def test_crl_failure_does_not_explain_another_failure(self):
+    def test_crl_failure_is_not_added_to_another_failure(self):
         with CrlServer(status=500) as crl_server:
             result = self.run_with_crl(crl_server, port=closed_port())
         self.assertEqual(result.failed_step, "tcp")
         self.assertEqual(result.steps["crl"], "KO")
-        self.assertNotEqual(result.reason, CRL_REASON)
+        self.assertNotIn(CRL_REASON, result.reason)
         self.assertIsNone(result.measures.handshake_duration)
 
     def test_unexpected_crl_error_does_not_hide_an_outage(self):

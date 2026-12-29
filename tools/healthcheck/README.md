@@ -92,7 +92,7 @@ Two more steps then run, even after a failure, unless the client certificate can
 | `cert_expiry` | Expiry of the client certificate, and of the server one when it was read: `WARN` under 30 days, `KO` under 7 days |
 | `crl` | Download of the CRL given by the client certificate: `KO` on error, after 1.5 s in total, over 10 MB or when the CRL is outdated. `SKIPPED` when the certificate gives no HTTP address |
 
-If `tls` and `crl` both fail, the reason points to the CRL.
+If `tls` and `crl` both fail, the reason also mentions the CRL.
 
 | Status | Meaning |
 | --- | --- |
@@ -126,7 +126,7 @@ These metrics are published on `/metrics` only when the test is enabled:
 | `client_path_crl_next_update_timestamp_seconds` | End of validity of the CRL |
 | `client_path_last_run_timestamp_seconds` | End of the last cycle, `0` before the first one |
 
-A duration that was not measured in the last cycle is `NaN`. The dates keep their last known value.
+A duration that was not measured in the last cycle is `NaN`. The dates keep their last known value. If the test stops running, `client_path_status` keeps its last value too: an alert on it must also check `client_path_last_run_timestamp_seconds`.
 
 ## Status metrics
 

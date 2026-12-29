@@ -26,7 +26,7 @@ KO = "KO"
 SKIPPED = "SKIPPED"
 
 FAILURES_BEFORE_DOWN = 2
-CRL_REASON = "CRL IGC-Santé lente ou injoignable"
+CRL_REASON = "CRL IGC-Santé aussi en échec"
 DAY = 86400
 EXPIRY_WARNING = 30 * DAY
 EXPIRY_FAILURE = 7 * DAY
@@ -123,7 +123,7 @@ def run_cycle(settings: ClientPathSettings) -> CycleResult:
         return CycleResult(steps, measures=measures)
     reason = failure.reason
     if steps["tls"] == steps["crl"] == KO and not failure.inconclusive:
-        reason = CRL_REASON
+        reason = f"{reason}. {CRL_REASON}"
     return CycleResult(steps, failure.step, reason, failure.inconclusive, measures)
 
 
@@ -256,7 +256,7 @@ def _check_tls(
             measures.handshake_duration = time.monotonic() - start
     except ssl.SSLCertVerificationError as error:
         raise StepError(
-            "server_cert", _server_cert_reason(address, settings)
+            "server_cert", _rejected_cert_reason(address, settings, measures)
         ) from error
     except TimeoutError as error:
         # The duration reached is published: it is the one the alerts look for.
@@ -278,16 +278,13 @@ def _check_tls(
     steps["tls"] = OK
 
 
-def _server_cert_reason(address: str, settings: ClientPathSettings) -> str:
-    if _served_common_name(address, settings) == TRAEFIK_DEFAULT_CERT:
-        return "Route AMQPS absente (certificat par défaut de Traefik)"
-    return "Certificat du serveur invalide"
+def _rejected_cert_reason(
+    address: str, settings: ClientPathSettings, measures: Measures
+) -> str:
+    """Read the rejected certificate, and its expiry when it is the one of the Hub.
 
-
-def _served_common_name(address: str, settings: ClientPathSettings) -> str | None:
-    """Read the name of a rejected certificate. Python does not give it after a failed
-    verification: a second connection, without verification and without any data sent,
-    is needed."""
+    Python does not give it after a failed verification: a second connection, without
+    verification and without any data sent, is needed."""
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -300,10 +297,12 @@ def _served_common_name(address: str, settings: ClientPathSettings) -> str | Non
         ):
             cert = x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
         names = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
-        return names[0].value if names else None
+        if names and names[0].value == TRAEFIK_DEFAULT_CERT:
+            return "Route AMQPS absente (certificat par défaut de Traefik)"
+        measures.cert_not_after["server"] = cert.not_valid_after_utc.timestamp()
     except (OSError, ValueError):
         logging.warning("Client path: server certificate not readable", exc_info=True)
-        return None
+    return "Certificat du serveur invalide"
 
 
 def _check_amqp(
