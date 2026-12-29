@@ -5,7 +5,6 @@ import socket
 import ssl
 import struct
 import threading
-import time
 from pathlib import Path
 
 from cryptography import x509
@@ -152,7 +151,7 @@ class TlsServer:
             except TimeoutError:
                 continue
             self.connections += 1
-            connection.settimeout(2)
+            connection.settimeout(10)
             with connection:
                 try:
                     self._answer(connection)
@@ -161,17 +160,19 @@ class TlsServer:
 
     def _answer(self, connection):
         if self.reset or (self.reset_after and self.connections > self.reset_after):
+            # Wait for the start of TLS: an earlier reset would fail the connection
+            connection.recv(1)
             # Closing with a zero linger sends a TCP reset
             connection.setsockopt(
                 socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
             )
             return
         if self.silent:
-            self._stop.wait(2)
+            self._stop.wait(10)
             return
         with self.context.wrap_socket(connection, server_side=True) as tls:
             if tls.recv(8):
-                time.sleep(self.delay)
+                self._stop.wait(self.delay)
                 tls.sendall(self.answer)
 
 

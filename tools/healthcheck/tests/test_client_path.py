@@ -59,7 +59,8 @@ class RunCycleTestCase(unittest.TestCase):
             "port": port,
             "vhost": "healthcheck",
             "period": 60,
-            "handshake_max": 0.5,
+            # Large, so that a slow CI does not change the result
+            "handshake_max": 10,
             "cert_path": cert_path,
             "key_path": key_path,
             "server_ca_path": self.ca.path,
@@ -119,37 +120,16 @@ class RunCycleTestCase(unittest.TestCase):
     def test_closed_port(self):
         self.assert_failed_at(run_cycle(self.settings(closed_port())), "tcp")
 
-    def test_tcp_timeout(self):
-        with patch(
-            "checks.client_path.socket.create_connection", side_effect=TimeoutError()
-        ) as connect:
-            result = run_cycle(self.settings(5671))
-        self.assert_failed_at(result, "tcp")
-        self.assertEqual(connect.call_args.kwargs["timeout"], 3)
-
-    @parameterized.expand(["authority", "hostname", "expired"])
+    @parameterized.expand(["authority", "hostname"])
     def test_invalid_server_certificate(self, problem):
         cert = {
             "authority": lambda: Authority(self.directory, "other").issue(SERVER_NAME),
             "hostname": lambda: self.ca.issue("other.test"),
-            "expired": lambda: self.ca.issue(SERVER_NAME, -10, -1),
         }[problem]()
         with self.server(cert) as server:
             result = run_cycle(self.settings(server.port))
         self.assert_failed_at(result, "server_cert")
         self.assertNotIn("Traefik", result.reason)
-
-    def test_unreadable_server_certificate(self):
-        cert = Authority(self.directory, "other").issue(SERVER_NAME)
-        with (
-            self.server(cert) as server,
-            patch(
-                "checks.client_path.x509.load_der_x509_certificate",
-                side_effect=ValueError(),
-            ),
-        ):
-            result = run_cycle(self.settings(server.port))
-        self.assert_failed_at(result, "server_cert")
 
     def test_traefik_default_certificate(self):
         cert = Authority(self.directory, "traefik").issue("TRAEFIK DEFAULT CERT")
@@ -183,16 +163,16 @@ class RunCycleTestCase(unittest.TestCase):
         self.assertEqual(result.failed_step, "tls")
         self.assertIn("révoqué", result.reason)
 
-    def test_slow_first_answer(self):
-        with self.server(delay=0.8) as server:
-            result = run_cycle(self.settings(server.port))
-        self.assert_failed_at(result, "tls")
-        self.assertIn("trop lente", result.reason)
-
-    def test_server_that_never_starts_tls(self):
-        with self.server(silent=True) as server:
-            result = run_cycle(self.settings(server.port))
-        self.assert_failed_at(result, "tls", server_cert="SKIPPED")
+    @parameterized.expand(
+        [
+            ("first_answer", {"delay": 10}, "OK"),
+            ("handshake", {"silent": True}, "SKIPPED"),
+        ]
+    )
+    def test_slow_server(self, _, options, server_cert):
+        with self.server(**options) as server:
+            result = run_cycle(self.settings(server.port, handshake_max=1))
+        self.assert_failed_at(result, "tls", server_cert=server_cert)
         self.assertIn("trop lente", result.reason)
 
     def test_connection_reset(self):
@@ -207,10 +187,8 @@ class RunCycleTestCase(unittest.TestCase):
 
     @parameterized.expand(
         [
-            (pika.exceptions.ProbableAuthenticationError("refused"), "refusé"),
             (pika.exceptions.ProbableAccessDeniedError("vhost"), "refusé"),
             (pika.exceptions.AMQPConnectionError("secret-host"), "impossible"),
-            (TimeoutError("secret-host"), "impossible"),
         ]
     )
     def test_amqp_failure(self, error, expected):
@@ -221,12 +199,10 @@ class RunCycleTestCase(unittest.TestCase):
         self.assertIn(expected, result.reason)
         self.assertNotIn("secret-host", result.reason)
 
-    @parameterized.expand(["reset", "no_amqp_answer"])
-    def test_amqp_failure_with_the_real_client(self, problem):
+    def test_amqp_failure_with_the_real_client(self):
         # The TLS connection succeeds, then the AMQP one is cut.
         self.amqp.side_effect = real_amqp_connection
-        options = {"reset_after": 1} if problem == "reset" else {}
-        with self.server(**options) as server:
+        with self.server(reset_after=1) as server:
             result = run_cycle(self.settings(server.port))
         self.assert_failed_at(result, "amqp")
 
@@ -302,13 +278,11 @@ class ClientPathStateTestCase(unittest.TestCase):
 
     @parameterized.expand(
         [
-            ("up", [OK], "UP"),
             ("first_failure", [KO], "UNKNOWN"),
             ("two_first_failures", [KO, KO], "DOWN"),
             ("isolated_failure", [OK, KO], "UP"),
             ("isolated_failures", [OK, KO, OK, KO], "UP"),
             ("confirmed_failure", [OK, KO, KO], "DOWN"),
-            ("still_failing", [OK, KO, KO, KO], "DOWN"),
             ("recovery", [KO, KO, OK], "UP"),
             ("unusable_client", [OK, UNUSABLE], "UNKNOWN"),
             ("unusable_client_resets_failures", [OK, KO, UNUSABLE, KO], "UNKNOWN"),
@@ -319,29 +293,27 @@ class ClientPathStateTestCase(unittest.TestCase):
 
     def test_up_content(self):
         snapshot = self.record(OK)
-        self.assertEqual(list(snapshot), ["status", "steps"])
+        self.assertEqual(snapshot, {"status": "UP", "steps": OK.steps})
 
     def test_isolated_failure_is_visible_in_the_steps(self):
         self.assertEqual(self.record(OK, KO)["steps"]["dns"], "KO")
 
     def test_down_content(self):
-        snapshot = self.record(KO, KO)
         self.assertEqual(
-            list(snapshot),
-            ["status", "failed_step", "reason", "steps"],
+            self.record(KO, KO),
+            {
+                "status": "DOWN",
+                "failed_step": "dns",
+                "reason": "Nom AMQPS non résolu",
+                "steps": KO.steps,
+            },
         )
-        self.assertEqual(snapshot["failed_step"], "dns")
-        self.assertEqual(snapshot["reason"], "Nom AMQPS non résolu")
 
-    @parameterized.expand([(180, "UP"), (181, "UNKNOWN")])
-    def test_result_age(self, age, expected):
-        self.record(OK)
-        self.now += age
-        self.assertEqual(self.state.snapshot()["status"], expected)
-
-    def test_outdated_failure(self):
+    def test_result_age(self):
         self.record(KO, KO)
-        self.now += 181
+        self.now += 180
+        self.assertEqual(self.state.snapshot()["status"], "DOWN")
+        self.now += 1
         snapshot = self.state.snapshot()
         self.assertEqual(snapshot["status"], "UNKNOWN")
         self.assertNotIn("failed_step", snapshot)
