@@ -69,6 +69,42 @@ A `DEGRADED` dispatcher (MongoDB unreachable) only affects the 15-18 routing. Th
 
 `technical` gives the status of `rabbitmq`, `dispatcher`, `converter` and `persistence` (MongoDB).
 
+## Client path
+
+The other checks use the RabbitMQ management API: they stay `UP` when the clients can no longer connect in AMQPS. When `CLIENT_PATH_ENABLED=true`, a background thread connects to the Hub as a client does, every `CLIENT_PATH_PERIOD` seconds. `/health` and `/internal/health` only read the last result, in the `client_path` component. It is published for information: it does not change the global `status`.
+
+A cycle stops at the first failed step, the next ones are `SKIPPED`:
+
+| Step | Check |
+| --- | --- |
+| `dns` | The name is resolved |
+| `tcp` | The port is open (timeout of 3 s). If the name has several addresses, the first one that answers is used by the next steps |
+| `server_cert` | Authority, host name and dates of the server certificate. The default certificate of Traefik means that the AMQPS route is missing |
+| `tls` | RabbitMQ accepts the client certificate and gives its first answer in less than `CLIENT_PATH_HANDSHAKE_MAX` seconds |
+| `amqp` | Connection to `CLIENT_PATH_VHOST`, authenticated by the certificate |
+
+When TLS fails before the end of the handshake, `server_cert` is `SKIPPED` as it could not be confirmed.
+
+| Status | Meaning |
+| --- | --- |
+| `UP` | The last cycle succeeded, or only the last one failed after a success |
+| `DOWN` | At least two failed cycles in a row |
+| `UNKNOWN` | The test itself does not work (client certificate missing, expired or revoked), no result yet, or last result older than 3 periods. A first failure after `UNKNOWN` stays `UNKNOWN` until the next cycle confirms it |
+
+| Variable | Default |
+| --- | --- |
+| `CLIENT_PATH_ENABLED` | `false` |
+| `CLIENT_PATH_HOST` | none, required when the test is enabled |
+| `CLIENT_PATH_PORT` | `5671` |
+| `CLIENT_PATH_VHOST` | `healthcheck` |
+| `CLIENT_PATH_PERIOD` | `60` |
+| `CLIENT_PATH_HANDSHAKE_MAX` | `3` |
+| `CLIENT_PATH_CERT_PATH` | `/etc/healthcheck/client/tls.crt` |
+| `CLIENT_PATH_KEY_PATH` | `/etc/healthcheck/client/tls.key` |
+| `CLIENT_PATH_SERVER_CA_PATH` | `/etc/ssl/certs/hubsante-rabbitmq-ca.crt` |
+
+Each Gunicorn worker runs its own test and keeps its own result: two calls in a row may differ for one period after a change.
+
 ## Status metrics
 
 The connection to MongoDB is optional for the converter and the dispatchers: when it is lost they answer `DEGRADED` instead of `DOWN`. The healthcheck publishes the reachability of each component on `/metrics`:
