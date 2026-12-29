@@ -298,7 +298,6 @@ class ClientPathStateTestCase(unittest.TestCase):
         snapshot = self.state.snapshot()
         self.assertEqual(snapshot["status"], "UNKNOWN")
         self.assertEqual(snapshot["steps"], dict.fromkeys(STEPS, "SKIPPED"))
-        self.assertNotIn("checked_at", snapshot)
 
     @parameterized.expand(
         [
@@ -319,8 +318,7 @@ class ClientPathStateTestCase(unittest.TestCase):
 
     def test_up_content(self):
         snapshot = self.record(OK)
-        self.assertEqual(list(snapshot), ["status", "checked_at", "steps"])
-        self.assertRegex(snapshot["checked_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(list(snapshot), ["status", "steps"])
 
     def test_isolated_failure_is_visible_in_the_steps(self):
         self.assertEqual(self.record(OK, KO)["steps"]["dns"], "KO")
@@ -329,7 +327,7 @@ class ClientPathStateTestCase(unittest.TestCase):
         snapshot = self.record(KO, KO)
         self.assertEqual(
             list(snapshot),
-            ["status", "failed_step", "reason", "checked_at", "steps"],
+            ["status", "failed_step", "reason", "steps"],
         )
         self.assertEqual(snapshot["failed_step"], "dns")
         self.assertEqual(snapshot["reason"], "Nom AMQPS non résolu")

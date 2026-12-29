@@ -60,7 +60,7 @@ class ClientPathRunnerTestCase(unittest.TestCase):
         wait_until(lambda: len(calls) == 2)
         snapshot = runner.snapshot()
         self.assertEqual(snapshot["status"], "UNKNOWN")
-        self.assertIn("checked_at", snapshot)
+        self.assertEqual(snapshot["reason"], "Erreur interne du test")
         self.assertNotIn("secret-host", json.dumps(snapshot))
         blocked.set()
         wait_until(lambda: runner.snapshot()["status"] == "UP")

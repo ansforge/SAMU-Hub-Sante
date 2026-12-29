@@ -279,16 +279,15 @@ class ClientPathState:
         else:
             self._failures = 0
             self._status = Status.UP
-        checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._last = (self._clock(), self._describe(result, checked_at))
+        self._last = (self._clock(), self._describe(result))
 
-    def _describe(self, result: CycleResult, checked_at: str) -> dict:
+    def _describe(self, result: CycleResult) -> dict:
         description = {"status": self._status.value}
         if self._status != Status.UP:
             if result.failed_step:
                 description["failed_step"] = result.failed_step
             description["reason"] = result.reason
-        return {**description, "checked_at": checked_at, "steps": dict(result.steps)}
+        return {**description, "steps": dict(result.steps)}
 
     def snapshot(self) -> dict:
         last = self._last
