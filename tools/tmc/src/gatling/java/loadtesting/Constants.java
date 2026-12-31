@@ -7,6 +7,8 @@ public final class Constants {
 
     public static final String JSON_CONTENT_TYPE = "application/json";
 
+    public static final String XML_CONTENT_TYPE = "application/xml";
+
     public final static String HUBSANTE_EXCHANGE = "hubsante";
 
     public final static String GATLING_EL_MESSAGE_KEY = "message";

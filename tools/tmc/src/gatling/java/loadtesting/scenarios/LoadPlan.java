@@ -1,6 +1,8 @@
 package loadtesting.scenarios;
 
+import loadtesting.MessageFormat;
 import loadtesting.SimulationUtils;
+import loadtesting.clients.ClientPair;
 import loadtesting.clients.ClientPool;
 import loadtesting.clients.ClientPropertiesRegistry;
 import loadtesting.profile.LoadProfile;
@@ -17,6 +19,8 @@ import static loadtesting.Constants.*;
 
 public final class LoadPlan {
     private static final Logger log = LoggerFactory.getLogger(LoadPlan.class);
+
+    private static final ClientPair SAMPLE_CHECK_PAIR = new ClientPair("fr.health.test.sender", "fr.health.test.recipient");
 
     public record PlannedFlow(Circulation circulation, int index, Flow flow) {
         public double usersPerSecond() {
@@ -44,11 +48,13 @@ public final class LoadPlan {
             new Circulation("15-18-direct", "15-nexsis_v1.9",
                     ClientPropertiesRegistry::getDirectCisuClients, registry -> ClientPool.of(NEXSIS_CLIENT_ID)),
             new Circulation("18-15-direct", "15-nexsis_vactive",
-                    registry -> ClientPool.of(NEXSIS_CLIENT_ID), ClientPropertiesRegistry::getDirectCisuClients),
+                    registry -> ClientPool.of(NEXSIS_CLIENT_ID), ClientPropertiesRegistry::getDirectCisuClients,
+                    MessageFormat.XML),
             new Circulation("15-18-transcode", "15-15_v2.1",
                     ClientPropertiesRegistry::getTranscodingCisuClients, registry -> ClientPool.of(NEXSIS_CLIENT_ID)),
             new Circulation("18-15-transcode", "15-nexsis_vactive",
-                    registry -> ClientPool.of(NEXSIS_CLIENT_ID), ClientPropertiesRegistry::getTranscodingCisuClients),
+                    registry -> ClientPool.of(NEXSIS_CLIENT_ID), ClientPropertiesRegistry::getTranscodingCisuClients,
+                    MessageFormat.XML),
             new Circulation("15-cap-v3", "15-15_v2.1",
                     ClientPropertiesRegistry::getSamuV3Clients, registry -> ClientPool.of(CAP_CLIENT_ID)),
             new Circulation("cap-15-v3", "15-15_v2.1",
@@ -92,7 +98,7 @@ public final class LoadPlan {
                     log.info("Flow {} skipped: rate is 0", planned.name());
                     continue;
                 }
-                checkSamplesExist(planned);
+                checkSamples(planned);
                 plan.add(planned);
             }
         }
@@ -107,13 +113,21 @@ public final class LoadPlan {
         return plan.stream().mapToInt(planned -> planned.flow().messages().size()).max().orElse(0);
     }
 
-    private static void checkSamplesExist(PlannedFlow planned) {
+    private static void checkSamples(PlannedFlow planned) {
+        MessageFormat format = planned.circulation().format();
         for (String sample : planned.flow().messages()) {
+            String content;
             try {
-                SimulationUtils.loadSampleFile(sample);
+                content = SimulationUtils.loadSampleFile(sample);
             } catch (Exception e) {
                 throw new LoadProfileException(String.format(
                         "Sample %s of flow %s not found in messages resources", sample, planned.name()), e);
+            }
+            try {
+                SimulationUtils.buildEdxlMessageString(content, SAMPLE_CHECK_PAIR, format);
+            } catch (Exception e) {
+                throw new LoadProfileException(String.format(
+                        "Sample %s of flow %s cannot be converted to %s", sample, planned.name(), format), e);
             }
         }
     }

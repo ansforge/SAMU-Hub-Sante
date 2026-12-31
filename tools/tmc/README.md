@@ -27,6 +27,8 @@ Une seule simulation Gatling, [`TmcSimulation`](src/gatling/java/loadtesting/sim
 | `15-cnr114-v3` / `cnr114-15-v3` | `15-15_v2.1` | SAMU v3 ↔ CNR-114 |
 | `sas-15-v3` | `15-sas_v1.0` | SAS → SAMU |
 
+Les messages des circulations `18-15-direct` et `18-15-transcode` sont envoyés en XML (`application/xml`), ceux des autres circulations en JSON (`application/json`). Le format est déclaré dans `LoadPlan.CIRCULATIONS`. Les samples restent tous en JSON : la conversion en XML est faite à la génération du message.
+
 Les circulations transcodées (`15-18-transcode`, `18-15-transcode`) sont les seules où le Dispatcher persiste dans MongoDB : RS-RI et RS-SR côté 15-15, RC-RI côté NexSIS. Les autres messages, RC-EDA transcodé compris, transitent sans persistance. Pour exercer la lecture en base, on y injecte des séquences sur un même dossier (ex. 1 RS-RI puis 4 RS-SR, ou 3 RC-RI distincts).
 
 ## Profil de charge
@@ -52,7 +54,7 @@ Règles :
 - Dans le rapport Gatling, chaque requête est nommée `<circulation> / <sample>`.
 - Une circulation du profil inconnue du code est ignorée.
 
-Le run s'arrête avant l'injection si le profil est absent ou invalide (circulation sans flux, `rate` absent, négatif ou non numérique, `messages` absent ou vide, propriété inconnue, clé dupliquée), si une circulation sélectionnée en est absente, ou si un sample référencé n'existe pas.
+Le run s'arrête avant l'injection si le profil est absent ou invalide (circulation sans flux, `rate` absent, négatif ou non numérique, `messages` absent ou vide, propriété inconnue, clé dupliquée), si une circulation sélectionnée en est absente, ou si un sample référencé n'existe pas ou ne peut pas être converti au format de la circulation.
 
 > ⚠️ **Transitoire des séquences** : une séquence de k messages n'atteint son débit cible qu'après (k − 1) × `SCENARIO_PAUSE_SECONDS`. Choisir `SCENARIO_DURATION` très supérieur à cette durée pour que le débit moyen du rapport corresponde au profil.
 
@@ -177,7 +179,7 @@ Le code des simulations est testé dans le source set dédié `src/gatlingTest/`
 
 > ⚠️ **Point de vigilance Gradle 9** : les tâches `gatlingRun` et `gatlingRecorder` du plugin `io.gatling.gradle` (3.13.5) sont cassées sous Gradle 9 (`gatlingRun` appelle `Project#javaexec`, `gatlingRecorder` lit la propriété `reportsDir` de l'ancienne Convention API, tous deux supprimés en 9.0). Le plugin ne peut pas être mis à jour car gatling-amqp impose Gatling 3.13.5 : utiliser `runGatlingSimulations`, y compris pour une seule circulation. Toute commande qui force l'évaluation de toutes les tâches (ex. `./gradlew tasks`) échoue également.
 
-`runGatlingSimulations` (comme l'image Docker) exécute une seule simulation, `loadtesting.simulations.TmcSimulation`, avec un protocole AMQP par vhost. Le run échoue si une requête est KO (assertion Gatling), si une clé de `TMC_SCENARIOS` est inconnue, si la configuration client ou le profil de charge est absent ou invalide, si une circulation sélectionnée manque au profil, si un sample référencé n'existe pas, si une circulation sélectionnée n'a aucune paire sender/recipient possible (voir [Sélection des clients](#sélection-des-clients)), ou s'il ne reste aucun flux à injecter (tous à `0`).
+`runGatlingSimulations` (comme l'image Docker) exécute une seule simulation, `loadtesting.simulations.TmcSimulation`, avec un protocole AMQP par vhost. Le run échoue si une requête est KO (assertion Gatling), si une clé de `TMC_SCENARIOS` est inconnue, si la configuration client ou le profil de charge est absent ou invalide, si une circulation sélectionnée manque au profil, si un sample référencé n'existe pas ou n'est pas convertible, si une circulation sélectionnée n'a aucune paire sender/recipient possible (voir [Sélection des clients](#sélection-des-clients)), ou s'il ne reste aucun flux à injecter (tous à `0`).
 
 ## Architecture technique
 

@@ -1,5 +1,6 @@
 package loadtesting.scenarios;
 
+import loadtesting.MessageFormat;
 import loadtesting.clients.ClientConfigurationException;
 import loadtesting.clients.ClientPair;
 import loadtesting.clients.ClientPool;
@@ -135,6 +136,34 @@ class LoadPlanTest {
     }
 
     @Test
+    void stopsWhenASampleOfAnXmlFlowCannotBeConverted() throws IOException {
+        LoadProfile profile = profile("""
+                circulations:
+                  18-15-transcode:
+                    - rate: 5.67
+                      messages: [rc-ri.json, invalid.json]
+                """);
+
+        assertThatThrownBy(() -> LoadPlan.plan(LoadPlan.CIRCULATIONS, Set.of("18-15-transcode"), profile))
+                .isInstanceOf(LoadProfileException.class)
+                .hasMessageContaining("18-15-transcode")
+                .hasMessageContaining("invalid.json")
+                .hasMessageContaining("XML");
+    }
+
+    @Test
+    void acceptsAnInvalidSampleInAJsonFlow() throws IOException {
+        LoadProfile profile = profile("""
+                circulations:
+                  15-15-direct-v3:
+                    - rate: 5
+                      messages: [invalid.json]
+                """);
+
+        assertThat(LoadPlan.plan(LoadPlan.CIRCULATIONS, Set.of("15-15-direct-v3"), profile)).hasSize(1);
+    }
+
+    @Test
     void unknownSelectedKeyFailsAndListsAvailableOnes() throws IOException {
         LoadProfile profile = profile("""
                 circulations:
@@ -215,6 +244,14 @@ class LoadPlanTest {
     @MethodSource("circulations")
     void circulationPublishesOnTheSenderVhost(String key, String vhost) {
         assertThat(declared(key).vhost()).isEqualTo(vhost);
+    }
+
+    @Test
+    void onlyCirculationsFrom18To15PublishXml() {
+        assertThat(LoadPlan.CIRCULATIONS)
+                .filteredOn(circulation -> circulation.format() == MessageFormat.XML)
+                .extracting(Circulation::key)
+                .containsExactlyInAnyOrder("18-15-direct", "18-15-transcode");
     }
 
     @ParameterizedTest
