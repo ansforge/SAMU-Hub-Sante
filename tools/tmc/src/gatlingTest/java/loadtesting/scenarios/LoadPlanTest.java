@@ -1,5 +1,6 @@
 package loadtesting.scenarios;
 
+import loadtesting.MessageFormat;
 import loadtesting.clients.ClientConfigurationException;
 import loadtesting.clients.ClientPair;
 import loadtesting.clients.ClientPool;
@@ -32,13 +33,13 @@ class LoadPlanTest {
     private static final String SAMU2_V1 = "fr.health.test.samu2-v1";
     private static final String SAMU_DIRECT_CISU = "fr.health.test.samu-direct-cisu-v3";
     private static final String SAMU_HYBRID = "fr.health.test.samu-hybrid-v3";
-    private static final String NEXSIS = "fr.fire.nexsis.sdisZ";
+    private static final String NEXSIS = "fr.fire.cgo-XXX";
     private static final String SMUR1 = "fr.health.test.smur1";
     private static final String SMUR2 = "fr.health.test.smur2";
-    private static final String CAP = "fr.health.si-cap";
-    private static final String PORTAIL = "fr.health.si-samu";
-    private static final String CNR114 = "fr.health.cnr114";
-    private static final String SAS = "fr.health.ptfsas";
+    private static final String CAP = "fr.health.test.si-cap";
+    private static final String PORTAIL = "fr.health.test.si-samu";
+    private static final String CNR114 = "fr.health.test.cnr114";
+    private static final String SAS = "fr.health.test.ptfsas";
 
     private static final Circulation DIRECT = circulation("15-15-direct-v3");
     private static final Circulation TRANSCODE = circulation("18-15-transcode");
@@ -135,6 +136,34 @@ class LoadPlanTest {
     }
 
     @Test
+    void stopsWhenASampleOfAnXmlFlowCannotBeConverted() throws IOException {
+        LoadProfile profile = profile("""
+                circulations:
+                  18-15-transcode:
+                    - rate: 5.67
+                      messages: [rc-ri.json, invalid.json]
+                """);
+
+        assertThatThrownBy(() -> LoadPlan.plan(LoadPlan.CIRCULATIONS, Set.of("18-15-transcode"), profile))
+                .isInstanceOf(LoadProfileException.class)
+                .hasMessageContaining("18-15-transcode")
+                .hasMessageContaining("invalid.json")
+                .hasMessageContaining("XML");
+    }
+
+    @Test
+    void acceptsAnInvalidSampleInAJsonFlow() throws IOException {
+        LoadProfile profile = profile("""
+                circulations:
+                  15-15-direct-v3:
+                    - rate: 5
+                      messages: [invalid.json]
+                """);
+
+        assertThat(LoadPlan.plan(LoadPlan.CIRCULATIONS, Set.of("15-15-direct-v3"), profile)).hasSize(1);
+    }
+
+    @Test
     void unknownSelectedKeyFailsAndListsAvailableOnes() throws IOException {
         LoadProfile profile = profile("""
                 circulations:
@@ -217,6 +246,22 @@ class LoadPlanTest {
         assertThat(declared(key).vhost()).isEqualTo(vhost);
     }
 
+    @Test
+    void onlyCirculationsFrom18To15PublishXml() {
+        assertThat(LoadPlan.CIRCULATIONS)
+                .filteredOn(circulation -> circulation.format() == MessageFormat.XML)
+                .extracting(Circulation::key)
+                .containsExactlyInAnyOrder("18-15-direct", "18-15-transcode");
+    }
+
+    @ParameterizedTest
+    @MethodSource("circulations")
+    void onlyCirculationsFrom18To15PublishWithTheFireRoutingKey(String key) {
+        String expected = Set.of("18-15-direct", "18-15-transcode").contains(key) ? "fr.fire.sga" : "#{senderId}";
+
+        assertThat(declared(key).routingKey()).isEqualTo(expected);
+    }
+
     @ParameterizedTest
     @MethodSource("circulations")
     void pickerDrawsFromCirculationConstraints(String key, String vhost, Set<String> senders,
@@ -235,7 +280,7 @@ class LoadPlanTest {
     void pickerFailsBeforeInjectionWithoutAvailablePair(String key) throws Exception {
         ClientPropertiesRegistry registry = ClientPropertiesRegistry.load(Files.writeString(tempDir.resolve("clients.yaml"), """
                 clients:
-                  - client_id: fr.fire.nexsis.sdisZ
+                  - client_id: fr.fire.cgo-XXX
                     perimeters:
                       - name: 15-nexsis
                         versions: ["active"]

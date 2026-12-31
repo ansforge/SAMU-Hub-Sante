@@ -45,7 +45,7 @@ clients:
         versions: ["2.1"]
       - name: 15-nexsis
         versions: ["1.9"]
-  - client_id: fr.fire.nexsis.sdisZ
+  - client_id: fr.fire.cgo-XXX
     perimeters:
       - name: 15-nexsis
         versions: ["active"]

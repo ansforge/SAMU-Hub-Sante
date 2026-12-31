@@ -1,10 +1,15 @@
 package loadtesting;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hubsante.model.EdxlHandler;
 import com.hubsante.model.Utils;
+import com.hubsante.model.Validator;
 import loadtesting.clients.ClientPair;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Iterator;
 import java.util.List;
@@ -15,12 +20,16 @@ import java.util.stream.Stream;
 import static loadtesting.Constants.GATLING_EL_SENDER_ID_KEY;
 import static loadtesting.Constants.SENDER_ID_ROUTING_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SimulationUtilsTest {
     private static final ObjectMapper jsonMapper = Utils.getJsonMapper();
 
-    private static final ClientPair SAMU1_TO_NEXSIS = new ClientPair("fr.health.test.samu1-v3", "fr.fire.nexsis.sdisZ");
-    private static final ClientPair SAMU2_TO_NEXSIS = new ClientPair("fr.health.test.samu2-v3", "fr.fire.nexsis.sdisZ");
+    private static final ClientPair SAMU1_TO_NEXSIS = new ClientPair("fr.health.test.samu1-v3", "fr.fire.cgo-XXX");
+    private static final ClientPair SAMU2_TO_NEXSIS = new ClientPair("fr.health.test.samu2-v3", "fr.fire.cgo-XXX");
+    private static final ClientPair NEXSIS_TO_SAMU1 = new ClientPair("fr.fire.cgo-XXX", "fr.health.test.samu1-v3");
+    private static final ClientPair NEXSIS_TO_SAMU2 = new ClientPair("fr.fire.cgo-XXX", "fr.health.test.samu2-v3");
 
     @Test
     void senderIdRoutingKeyTargetsSenderIdFeederKey() {
@@ -32,7 +41,7 @@ class SimulationUtilsTest {
         String rsEda = SimulationUtils.loadSampleFile("rs-eda.json");
         String fixtureCaseId = jsonMapper.readTree(rsEda).findValue("caseId").asText();
         Iterator<Map<String, Object>> feeder = SimulationUtils.generateFlowFeeder(
-                List.of(rsEda), alternating(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS));
+                List.of(rsEda), alternating(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS), MessageFormat.JSON);
 
         for (ClientPair expected : List.of(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS, SAMU1_TO_NEXSIS)) {
             Map<String, Object> entry = feeder.next();
@@ -48,7 +57,7 @@ class SimulationUtilsTest {
         Iterator<Map<String, Object>> feeder = SimulationUtils.generateFlowFeeder(
                 List.of(SimulationUtils.loadSampleFile("rs-ri.json"), SimulationUtils.loadSampleFile("rs-sr.json"),
                         SimulationUtils.loadSampleFile("rs-sr.json")),
-                alternating(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS));
+                alternating(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS), MessageFormat.JSON);
 
         for (ClientPair expected : List.of(SAMU1_TO_NEXSIS, SAMU2_TO_NEXSIS)) {
             Map<String, Object> entry = feeder.next();
@@ -66,14 +75,77 @@ class SimulationUtilsTest {
     @Test
     void chainFeederDrawsANewCaseIdForEachEntry() throws Exception {
         String rcRi = SimulationUtils.loadSampleFile("rc-ri.json");
-        ClientPair nexsisToSamu = new ClientPair("fr.fire.nexsis.sdisZ", "fr.health.test.samu1-v3");
         Iterator<Map<String, Object>> feeder = SimulationUtils.generateFlowFeeder(
-                List.of(rcRi, rcRi), () -> nexsisToSamu);
+                List.of(rcRi, rcRi), () -> NEXSIS_TO_SAMU1, MessageFormat.JSON);
 
         String first = caseIdOf(feeder.next().get(SimulationUtils.messageKey(0)));
         String second = caseIdOf(feeder.next().get(SimulationUtils.messageKey(0)));
 
         assertThat(first).isNotEqualTo(second);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"rc-eda.json", "rc-ref.json", "rc-ri.json", "rc-ri-creation.json", "rc-ri-maj-1.json", "rc-ri-maj-2.json"})
+    void xmlMessageIsValidAndKeepsTheSampleContent(String sample) throws Exception {
+        String useCase = SimulationUtils.loadSampleFile(sample);
+
+        String xml = singleMessage(useCase, MessageFormat.XML);
+
+        assertThatCode(() -> new Validator().validateXML(xml, "EDXL-DE-full.xsd")).doesNotThrowAnyException();
+        assertAddressedTo(xmlToJson(xml), NEXSIS_TO_SAMU1);
+        JsonNode message = jsonMapper.readTree(xmlToJson(xml)).at("/content/0/jsonContent/embeddedJsonContent/message");
+        jsonMapper.readTree(useCase).fields().forEachRemaining(
+                field -> assertThat(message.get(field.getKey())).isEqualTo(field.getValue()));
+    }
+
+    @Test
+    void xmlChainUsesSamePairAndCaseIdForEveryMessage() throws Exception {
+        Iterator<Map<String, Object>> feeder = SimulationUtils.generateFlowFeeder(
+                List.of(SimulationUtils.loadSampleFile("rc-ri-creation.json"), SimulationUtils.loadSampleFile("rc-ri-maj-1.json"),
+                        SimulationUtils.loadSampleFile("rc-ri-maj-2.json")),
+                alternating(NEXSIS_TO_SAMU1, NEXSIS_TO_SAMU2), MessageFormat.XML);
+
+        for (ClientPair expected : List.of(NEXSIS_TO_SAMU1, NEXSIS_TO_SAMU2)) {
+            Map<String, Object> entry = feeder.next();
+
+            assertThat(pairOf(entry)).isEqualTo(expected);
+            String caseId = caseIdOf(xmlToJson(entry.get(SimulationUtils.messageKey(0))));
+            assertThat(caseId).startsWith(expected.senderId() + "_");
+            for (int i = 0; i < 3; i++) {
+                String message = xmlToJson(entry.get(SimulationUtils.messageKey(i)));
+                assertAddressedTo(message, expected);
+                assertThat(caseIdOf(message)).isEqualTo(caseId);
+            }
+        }
+    }
+
+    @Test
+    void xmlMessageKeepsAccents() throws Exception {
+        String useCase = """
+                {"resourcesInfoCisu": {"caseId": "fr.fire.é", "resource": []}}""";
+
+        assertThat(singleMessage(useCase, MessageFormat.XML)).contains("fr.fire.é");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"unknownUseCase\": {\"caseId\": \"1\"}}",
+            "{\"resourcesInfoCisu\": {\"caseId\": \"1\", \"unknownField\": \"1\"}}",
+            "{\"resourcesInfoCisu\": {\"caseId\": \"1\", \"resource\": \"not a list\"}}"
+    })
+    void xmlFeederFailsOnASampleThatCannotBeConverted(String useCase) {
+        assertThatThrownBy(() -> singleMessage(useCase, MessageFormat.XML))
+                .hasCauseInstanceOf(JsonProcessingException.class);
+    }
+
+    private static String singleMessage(String useCase, MessageFormat format) {
+        return (String) SimulationUtils.generateFlowFeeder(List.of(useCase), () -> NEXSIS_TO_SAMU1, format)
+                .next().get(SimulationUtils.messageKey(0));
+    }
+
+    private static String xmlToJson(Object xml) throws Exception {
+        EdxlHandler edxlHandler = new EdxlHandler();
+        return edxlHandler.serializeJsonEDXL(edxlHandler.deserializeXmlEDXL((String) xml));
     }
 
     private static Supplier<ClientPair> alternating(ClientPair first, ClientPair second) {

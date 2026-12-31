@@ -42,7 +42,7 @@ public final class SimulationUtils {
         return String.join(".", Arrays.copyOfRange(parts, 2, parts.length));
     }
 
-    public static String buildEdxlMessageString(String useCaseString, ClientPair pair, DistributionKind distributionKind, DistributionStatus distributionStatus) throws Exception {
+    public static String buildEdxlMessageString(String useCaseString, ClientPair pair, DistributionKind distributionKind, DistributionStatus distributionStatus, MessageFormat format) throws Exception {
         String senderId = pair.senderId();
         String recipientId = pair.recipientId();
 
@@ -86,22 +86,22 @@ public final class SimulationUtils {
 
         ((ObjectNode) edxlJson.get("content").get(0).get("jsonContent").get("embeddedJsonContent")).put("message", distributionElementJson);
 
-        return jsonMapper.writeValueAsString(edxlJson);
+        return format.serialize(edxlJson);
     }
 
-    public static String buildEdxlMessageString(String useCaseString, ClientPair pair, DistributionKind distributionKind) throws Exception {
-        return buildEdxlMessageString(useCaseString, pair, distributionKind, DistributionStatus.ACTUAL);
+    public static String buildEdxlMessageString(String useCaseString, ClientPair pair, DistributionKind distributionKind, MessageFormat format) throws Exception {
+        return buildEdxlMessageString(useCaseString, pair, distributionKind, DistributionStatus.ACTUAL, format);
     }
 
-    public static String buildEdxlMessageString(String useCaseString, ClientPair pair) throws Exception {
-        return buildEdxlMessageString(useCaseString, pair, DistributionKind.REPORT, DistributionStatus.ACTUAL);
+    public static String buildEdxlMessageString(String useCaseString, ClientPair pair, MessageFormat format) throws Exception {
+        return buildEdxlMessageString(useCaseString, pair, DistributionKind.REPORT, DistributionStatus.ACTUAL, format);
     }
 
     public static String messageKey(int index) {
         return GATLING_EL_MESSAGE_KEY + index;
     }
 
-    public static Iterator<Map<String, Object>> generateFlowFeeder(List<String> useCaseStrings, Supplier<ClientPair> pairs) {
+    public static Iterator<Map<String, Object>> generateFlowFeeder(List<String> useCaseStrings, Supplier<ClientPair> pairs, MessageFormat format) {
         return Stream.generate(() -> {
             try {
                 ClientPair pair = pairs.get();
@@ -111,7 +111,7 @@ public final class SimulationUtils {
                     String useCase = useCaseStrings.size() == 1
                             ? useCaseStrings.get(i)
                             : jsonMapper.writeValueAsString(replaceCaseId(useCaseStrings.get(i), caseId));
-                    messages.put(messageKey(i), buildEdxlMessageString(useCase, pair));
+                    messages.put(messageKey(i), buildEdxlMessageString(useCase, pair, format));
                 }
                 return feederEntry(pair, messages);
             } catch (Exception e) {

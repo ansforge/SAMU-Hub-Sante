@@ -1,11 +1,11 @@
 {
   "resourcesInfoCisu": {
-    "caseId": "fr.fire.nexsis.sdisZ.TMC_RC_RI_CASE_001",
+    "caseId": "fr.fire.cgo-XXX.TMC_RC_RI_CASE_001",
     "resource": [
       {
         "datetime": "2024-08-01T16:42:00+02:00",
-        "resourceId": "fr.fire.nexsis.sdisZ.resource.VSAV1",
-        "orgId": "fr.fire.nexsis.sdisZ",
+        "resourceId": "fr.fire.cgo-XXX.resource.VSAV1",
+        "orgId": "fr.fire.cgo-XXX",
         "vehicleType": "SIS",
         "state": {
           "datetime": "2024-08-01T16:42:00+02:00",
