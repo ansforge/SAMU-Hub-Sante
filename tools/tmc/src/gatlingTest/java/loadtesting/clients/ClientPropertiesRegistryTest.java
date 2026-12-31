@@ -25,9 +25,9 @@ class ClientPropertiesRegistryTest {
                 new ClientProperties("fr.health.test.samu1-v3", List.of(
                         new PerimeterDefinition("15-15", List.of("2.1")),
                         new PerimeterDefinition("15-gps", List.of("1.3")))),
-                new ClientProperties("fr.fire.nexsis.sdisZ", List.of(
+                new ClientProperties("fr.fire.cgo-XXX", List.of(
                         new PerimeterDefinition("15-nexsis", List.of("active")))));
-        assertThat(registry.get("fr.fire.nexsis.sdisZ").perimeters())
+        assertThat(registry.get("fr.fire.cgo-XXX").perimeters())
                 .containsExactly(new PerimeterDefinition("15-nexsis", List.of("active")));
     }
 

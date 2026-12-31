@@ -21,10 +21,10 @@ clients:
   - authorized: false
     cisuPerimeterVersions:
       - active
-    client_id: fr.fire.nexsis.sdisZ
+    client_id: fr.fire.cgo-XXX
     client_name: Nexsis
     client_type: SDIS
-    common_name: fr.fire.nexsis.sdisZ
+    common_name: fr.fire.cgo-XXX
     directCISU: true
     editor: ANS
     lrm_test:

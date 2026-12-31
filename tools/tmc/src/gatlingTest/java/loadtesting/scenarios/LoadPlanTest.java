@@ -33,7 +33,7 @@ class LoadPlanTest {
     private static final String SAMU2_V1 = "fr.health.test.samu2-v1";
     private static final String SAMU_DIRECT_CISU = "fr.health.test.samu-direct-cisu-v3";
     private static final String SAMU_HYBRID = "fr.health.test.samu-hybrid-v3";
-    private static final String NEXSIS = "fr.fire.nexsis.sdisZ";
+    private static final String NEXSIS = "fr.fire.cgo-XXX";
     private static final String SMUR1 = "fr.health.test.smur1";
     private static final String SMUR2 = "fr.health.test.smur2";
     private static final String CAP = "fr.health.test.si-cap";
@@ -280,7 +280,7 @@ class LoadPlanTest {
     void pickerFailsBeforeInjectionWithoutAvailablePair(String key) throws Exception {
         ClientPropertiesRegistry registry = ClientPropertiesRegistry.load(Files.writeString(tempDir.resolve("clients.yaml"), """
                 clients:
-                  - client_id: fr.fire.nexsis.sdisZ
+                  - client_id: fr.fire.cgo-XXX
                     perimeters:
                       - name: 15-nexsis
                         versions: ["active"]

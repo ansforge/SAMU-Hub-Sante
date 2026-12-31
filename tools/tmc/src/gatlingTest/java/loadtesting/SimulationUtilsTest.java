@@ -26,10 +26,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SimulationUtilsTest {
     private static final ObjectMapper jsonMapper = Utils.getJsonMapper();
 
-    private static final ClientPair SAMU1_TO_NEXSIS = new ClientPair("fr.health.test.samu1-v3", "fr.fire.nexsis.sdisZ");
-    private static final ClientPair SAMU2_TO_NEXSIS = new ClientPair("fr.health.test.samu2-v3", "fr.fire.nexsis.sdisZ");
-    private static final ClientPair NEXSIS_TO_SAMU1 = new ClientPair("fr.fire.nexsis.sdisZ", "fr.health.test.samu1-v3");
-    private static final ClientPair NEXSIS_TO_SAMU2 = new ClientPair("fr.fire.nexsis.sdisZ", "fr.health.test.samu2-v3");
+    private static final ClientPair SAMU1_TO_NEXSIS = new ClientPair("fr.health.test.samu1-v3", "fr.fire.cgo-XXX");
+    private static final ClientPair SAMU2_TO_NEXSIS = new ClientPair("fr.health.test.samu2-v3", "fr.fire.cgo-XXX");
+    private static final ClientPair NEXSIS_TO_SAMU1 = new ClientPair("fr.fire.cgo-XXX", "fr.health.test.samu1-v3");
+    private static final ClientPair NEXSIS_TO_SAMU2 = new ClientPair("fr.fire.cgo-XXX", "fr.health.test.samu2-v3");
 
     @Test
     void senderIdRoutingKeyTargetsSenderIdFeederKey() {
