@@ -84,7 +84,7 @@ Pour chaque utilisateur virtuel, chaque flux tire au hasard une paire sender/rec
 
 Règles générales :
 - Seuls les clients préfixés `fr.health.test.` sont éligibles.
-- Les partenaires ont un clientId fixe, qu'ils soient présents ou non dans la configuration : NexSIS `fr.fire.nexsis.sdisZ`, SI-CAP `fr.health.si-cap`, Portail `fr.health.si-samu`, CNR-114 `fr.health.cnr114`, SAS `fr.health.ptfsas`.
+- Les partenaires ont un clientId fixe, qu'ils soient présents ou non dans la configuration : NexSIS `fr.fire.nexsis.sdisZ`, SI-CAP `fr.health.test.si-cap`, Portail `fr.health.test.si-samu`, CNR-114 `fr.health.test.cnr114`, SAS `fr.health.test.ptfsas`.
 
 | Pool | Clients éligibles |
 |---|---|

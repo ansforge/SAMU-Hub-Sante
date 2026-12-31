@@ -35,10 +35,10 @@ class LoadPlanTest {
     private static final String NEXSIS = "fr.fire.nexsis.sdisZ";
     private static final String SMUR1 = "fr.health.test.smur1";
     private static final String SMUR2 = "fr.health.test.smur2";
-    private static final String CAP = "fr.health.si-cap";
-    private static final String PORTAIL = "fr.health.si-samu";
-    private static final String CNR114 = "fr.health.cnr114";
-    private static final String SAS = "fr.health.ptfsas";
+    private static final String CAP = "fr.health.test.si-cap";
+    private static final String PORTAIL = "fr.health.test.si-samu";
+    private static final String CNR114 = "fr.health.test.cnr114";
+    private static final String SAS = "fr.health.test.ptfsas";
 
     private static final Circulation DIRECT = circulation("15-15-direct-v3");
     private static final Circulation TRANSCODE = circulation("18-15-transcode");
