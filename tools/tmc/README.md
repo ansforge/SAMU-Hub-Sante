@@ -82,7 +82,7 @@ En local `config/clients.yaml` est utilisé par défaut (non versionné). Le che
 
 ### Sélection des clients
 
-Pour chaque utilisateur virtuel, chaque flux tire au hasard une paire sender/recipient (deux clients différents) parmi les clients de la configuration qui respectent les contraintes de sa circulation. Tous les messages d'une séquence utilisent la même paire. La routing key utilisée est le clientId du sender sélectionné.
+Pour chaque utilisateur virtuel, chaque flux tire au hasard une paire sender/recipient (deux clients différents) parmi les clients de la configuration qui respectent les contraintes de sa circulation. Tous les messages d'une séquence utilisent la même paire. La routing key utilisée est le clientId du sender sélectionné, sauf pour `18-15-direct` et `18-15-transcode` où elle est fixée à `fr.fire.sga`.
 
 Règles générales :
 - Seuls les clients préfixés `fr.health.test.` sont éligibles.

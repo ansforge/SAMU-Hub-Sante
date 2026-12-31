@@ -19,6 +19,8 @@ public final class Constants {
 
     public final static String SENDER_ID_ROUTING_KEY = "#{" + GATLING_EL_SENDER_ID_KEY + "}";
 
+    public final static String FIRE_ROUTING_KEY = "fr.fire.sga";
+
     public final static String RC_DE_USER_PREFIX = "hubex";
 
     public final static String NEXSIS_CLIENT_ID = "fr.fire.nexsis.sdisZ";

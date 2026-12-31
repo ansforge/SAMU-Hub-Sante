@@ -256,6 +256,14 @@ class LoadPlanTest {
 
     @ParameterizedTest
     @MethodSource("circulations")
+    void onlyCirculationsFrom18To15PublishWithTheFireRoutingKey(String key) {
+        String expected = Set.of("18-15-direct", "18-15-transcode").contains(key) ? "fr.fire.sga" : "#{senderId}";
+
+        assertThat(declared(key).routingKey()).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @MethodSource("circulations")
     void pickerDrawsFromCirculationConstraints(String key, String vhost, Set<String> senders,
                                                 Set<String> recipients) throws Exception {
         ClientPropertiesRegistry registry = ClientPropertiesRegistry.load(

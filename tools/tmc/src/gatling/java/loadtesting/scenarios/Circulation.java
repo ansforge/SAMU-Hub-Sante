@@ -26,11 +26,12 @@ public record Circulation(
         String vhost,
         Function<ClientPropertiesRegistry, ClientPool> senders,
         Function<ClientPropertiesRegistry, ClientPool> recipients,
-        MessageFormat format
+        MessageFormat format,
+        String routingKey
 ) {
     public Circulation(String key, String vhost, Function<ClientPropertiesRegistry, ClientPool> senders,
                        Function<ClientPropertiesRegistry, ClientPool> recipients) {
-        this(key, vhost, senders, recipients, MessageFormat.JSON);
+        this(key, vhost, senders, recipients, MessageFormat.JSON, SENDER_ID_ROUTING_KEY);
     }
 
     public ClientPairPicker clientPairPicker(ClientPropertiesRegistry registry) {
@@ -67,7 +68,7 @@ public record Circulation(
     ActionBuilder publish(String sample, int position) {
         return amqp(requestName(sample))
                 .publish()
-                .topicExchange(HUBSANTE_EXCHANGE, SENDER_ID_ROUTING_KEY)
+                .topicExchange(HUBSANTE_EXCHANGE, routingKey)
                 .textMessage(String.format("#{%s}", SimulationUtils.messageKey(position)))
                 .contentType(format.contentType());
     }

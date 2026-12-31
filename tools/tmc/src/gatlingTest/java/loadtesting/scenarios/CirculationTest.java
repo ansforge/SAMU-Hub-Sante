@@ -1,7 +1,9 @@
 package loadtesting.scenarios;
 
+import io.gatling.commons.validation.Validation;
 import io.gatling.core.Predef$;
 import io.gatling.core.config.GatlingConfiguration;
+import io.gatling.core.session.Session;
 import io.gatling.javaapi.core.ActionBuilder;
 import loadtesting.MessageFormat;
 import loadtesting.SimulationUtils;
@@ -13,6 +15,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import scala.Function1;
+import scala.Product;
 
 import java.util.List;
 import java.util.Map;
@@ -49,7 +53,7 @@ class CirculationTest {
     @EnumSource(MessageFormat.class)
     void publishesTheBodyAndTheContentTypeOfItsFormat(MessageFormat format) throws Exception {
         Circulation circulation = new Circulation("key", "vhost",
-                registry -> ClientPool.of("sender"), registry -> ClientPool.of("recipient"), format);
+                registry -> ClientPool.of("sender"), registry -> ClientPool.of("recipient"), format, "routing.key");
         Flow flow = new Flow(1.0, List.of("rc-ri-creation.json", "rc-ri-maj-1.json"));
 
         Map<String, Object> entry = circulation.feeder(flow, circulation.clientPairPicker(null)).next();
@@ -58,6 +62,21 @@ class CirculationTest {
             assertThat((String) entry.get(SimulationUtils.messageKey(i))).startsWith(format == MessageFormat.XML ? "<?xml" : "{");
             assertThat(contentTypeOf(circulation.publish(flow.messages().get(i), i))).isEqualTo(format.contentType());
         }
+    }
+
+    @Test
+    void publishesWithItsRoutingKey() {
+        Circulation circulation = new Circulation("key", "vhost",
+                registry -> null, registry -> null, MessageFormat.XML, "routing.key");
+
+        assertThat(routingKeyOf(circulation.publish("rc-ri.json", 0))).isEqualTo("routing.key");
+    }
+
+    // AmqpTopicExchange(name, routingKey) is declared in a Scala package object: Java cannot name the class
+    @SuppressWarnings("unchecked")
+    private static String routingKeyOf(ActionBuilder request) {
+        Product exchange = (Product) ((PublishBuilder) request.asScala()).attributes().destination();
+        return ((Function1<Session, Validation<String>>) exchange.productElement(1)).apply(null).toOption().get();
     }
 
     private static String contentTypeOf(ActionBuilder request) {
